@@ -1,10 +1,11 @@
 #!/bin/bash
 # check-native-sim.sh: the first check of a change, without hardware.
 #
-# Builds examples/quick-min for Zephyr's native_sim (Stage 2), runs it under a
-# virtual X display, takes a screenshot and compares the colour of six points
-# with what Main.qml draws. Prints one line per point and exits 0 only when
-# all of them match.
+# Builds examples/quick-min (Qt Quick) and examples/widgets-min (Qt Widgets)
+# for Zephyr's native_sim (Stage 2), runs each under a virtual X display,
+# takes a screenshot and compares the colour of six points with the table in
+# examples/<name>/pixels.txt. Prints one line per point and PASS or FAIL per
+# example; exits 0 only when every point of every example matches.
 #
 # Needs: a Stage 1 install made by build-qt-zephyr-native-sim.sh, Zephyr's
 # Python requirements on PATH (the environment `west build` runs in), SDL2
@@ -38,17 +39,15 @@ for tool in Xvfb import convert cmake ninja; do
     command -v "$tool" > /dev/null || { echo "check-native-sim: '$tool' not found" >&2; exit 2; }
 done
 
-# -DZEPHYR_MODULES, not ZEPHYR_EXTRA_MODULES: Zephyr reads the latter only
-# inside a west workspace, and native_sim needs no other module.
-echo "check-native-sim: building in $BUILD_DIR"
-if ! { cmake -GNinja -S "$LAYER/qt-app" -B "$BUILD_DIR" -DBOARD=native_sim/native/64 \
-           -DZEPHYR_MODULES="$LAYER" -DQT_APP_DIR="$LAYER/examples/quick-min" \
-           -DQT_HOST_PATH="$QT_HOST_PATH" \
-       && ninja -C "$BUILD_DIR"; } > "$BUILD_DIR/build.log" 2>&1; then
-    grep -n "CMake Error\|FAILED\|error:\|undefined reference" "$BUILD_DIR/build.log" | head -20 >&2
-    echo "check-native-sim: FAIL (build), log: $BUILD_DIR/build.log"
-    exit 1
-fi
+# Each example is built, run and compared on its own. Its expected pixels are
+# in examples/<name>/pixels.txt, one "x,y colour description" per line.
+# EXTRA_CMAKE_ARGS: what the example needs beyond the defaults of qt-app/.
+EXAMPLES="quick-min widgets-min"
+extra_args() {
+    case "$1" in
+    widgets-min) echo "-DCONFIG_QT_WIDGETS=y" ;;
+    esac
+}
 
 # The screen has the size of the simulated display (the board overlay:
 # 1024x600), so the SDL window covers it and a screenshot coordinate is a
@@ -59,36 +58,52 @@ trap 'kill $xvfb_pid 2> /dev/null' EXIT
 sleep 1
 kill -0 $xvfb_pid 2> /dev/null || { echo "check-native-sim: Xvfb did not start on :$XDISPLAY" >&2; exit 2; }
 
-# -stop_at: the simulator ends by itself. Killing it instead makes Zephyr
-# print "programming error: nsif_cpu0_irq_raised_from_sw ...".
-shot="$BUILD_DIR/quick-min.png"
-DISPLAY=":$XDISPLAY" "$BUILD_DIR/zephyr/zephyr.exe" -stop_at=12 > "$BUILD_DIR/run.log" 2>&1 &
-exe_pid=$!
-sleep 8
-DISPLAY=":$XDISPLAY" import -window root "$shot" 2>> "$BUILD_DIR/run.log"
-wait $exe_pid
-run_rc=$?
+check_example() { # name
+    local name="$1" dir bdir shot fail=0 got x_y want what
+    dir="$LAYER/examples/$name"
+    bdir="$BUILD_DIR/$name"
+    mkdir -p "$bdir" || return 1
+    shot="$bdir/$name.png"
+    echo "== $name"
 
-fail=0
-check() { # x,y expected name
-    local got
-    got="$(convert "$shot" -format "%[pixel:p{$1}]" info: 2> /dev/null)"
-    if [ "$got" = "$2" ]; then echo "  ok   $3 at $1: $got"
-    else echo "  FAIL $3 at $1: $got, expected $2"; fail=1; fi
+    # -DZEPHYR_MODULES, not ZEPHYR_EXTRA_MODULES: Zephyr reads the latter only
+    # inside a west workspace, and native_sim needs no other module.
+    echo "check-native-sim: building in $bdir"
+    if ! { cmake -GNinja -S "$LAYER/qt-app" -B "$bdir" -DBOARD=native_sim/native/64 \
+               -DZEPHYR_MODULES="$LAYER" -DQT_APP_DIR="$dir" \
+               -DQT_HOST_PATH="$QT_HOST_PATH" $(extra_args "$name") \
+           && ninja -C "$bdir"; } > "$bdir/build.log" 2>&1; then
+        grep -n "CMake Error\|FAILED\|error:\|undefined reference" "$bdir/build.log" | head -20 >&2
+        echo "check-native-sim: $name: FAIL (build), log: $bdir/build.log"
+        return 1
+    fi
+
+    # -stop_at: the simulator ends by itself. Killing it instead makes Zephyr
+    # print "programming error: nsif_cpu0_irq_raised_from_sw ...".
+    DISPLAY=":$XDISPLAY" "$bdir/zephyr/zephyr.exe" -stop_at=12 > "$bdir/run.log" 2>&1 &
+    local exe_pid=$!
+    sleep 8
+    DISPLAY=":$XDISPLAY" import -window root "$shot" 2>> "$bdir/run.log"
+    wait $exe_pid
+    local run_rc=$?
+
+    while read -r x_y want what; do
+        case "$x_y" in ""|"#"*) continue ;; esac
+        got="$(convert "$shot" -format "%[pixel:p{$x_y}]" info: 2> /dev/null)"
+        if [ "$got" = "$want" ]; then echo "  ok   $what at $x_y: $got"
+        else echo "  FAIL $what at $x_y: $got, expected $want"; fail=1; fi
+    done < "$dir/pixels.txt"
+
+    [ $run_rc -eq 0 ] || { echo "  FAIL zephyr.exe exited with $run_rc"; fail=1; }
+    if grep -q "programming error\|FATAL\|ASSERT" "$bdir/run.log"; then
+        echo "  FAIL the run log has an error:"; grep "programming error\|FATAL\|ASSERT" "$bdir/run.log" | head -5; fail=1
+    fi
+    if [ $fail -eq 0 ]; then echo "check-native-sim: $name: PASS (screenshot: $shot)"
+    else echo "check-native-sim: $name: FAIL (screenshot: $shot, log: $bdir/run.log)"; fi
+    return $fail
 }
-# examples/quick-min/Main.qml
-check 512,80  "srgb(0,255,0)"   "lime rectangle"
-check 200,300 "srgb(255,0,0)"   "red rectangle"
-check 820,220 "srgb(0,0,255)"   "blue rectangle"
-check 900,300 "srgb(255,0,0)"   "red rectangle in front of the blue one"
-check 512,540 "srgb(255,255,0)" "yellow rectangle"
-check 30,30   "srgb(0,0,0)"     "background"
 
-[ $run_rc -eq 0 ] || { echo "  FAIL zephyr.exe exited with $run_rc"; fail=1; }
-if grep -q "programming error\|FATAL\|ASSERT" "$BUILD_DIR/run.log"; then
-    echo "  FAIL the run log has an error:"; grep "programming error\|FATAL\|ASSERT" "$BUILD_DIR/run.log" | head -5; fail=1
-fi
-
-if [ $fail -eq 0 ]; then echo "check-native-sim: PASS (screenshot: $shot)"
-else echo "check-native-sim: FAIL (screenshot: $shot, log: $BUILD_DIR/run.log)"; fi
-exit $fail
+status=0
+for name in $EXAMPLES; do check_example "$name" || status=1; done
+if [ $status -eq 0 ]; then echo "check-native-sim: PASS"; else echo "check-native-sim: FAIL"; fi
+exit $status
