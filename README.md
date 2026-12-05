@@ -42,6 +42,12 @@ export PREFIX=/path/to/qt-zephyr-native-sim
 QT_ZEPHYR_PREFIX=$PREFIX tools/check-native-sim.sh   # Stage 2, run, compare pixels
 ```
 
+`tools/check.sh` does all of it from a clone of this repository alone: it
+fetches qt6-for-zephyr (`QT_BRANCH`, default `dev`) into `Q6Z_WORK`, runs
+Stage 1 and then the check. It is the gate a change must pass, and it has
+steps (`sources`, `configure`, `build`, `stage1`, `native-sim`) for callers
+that may not run one command for 15 minutes.
+
 `tools/check-native-sim.sh` builds `examples/quick-min`, runs it under a
 private Xvfb display and compares six pixels with what the QML draws. It
 needs SDL2 development files, Xvfb and ImageMagick.

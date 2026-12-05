@@ -20,7 +20,8 @@
 #
 # Environment: QT_SOURCE_DIR (required, the qt6-for-zephyr checkout),
 # QT_HOST_PATH (a host Qt of the same version: moc, rcc, qsb, ...),
-# ZEPHYR_BASE, PREFIX, BUILD_DIR, QT_SUBMODULES.
+# ZEPHYR_BASE, PREFIX, BUILD_DIR, QT_SUBMODULES, CONFIGURE_ONLY (configure and
+# stop).
 
 set -e
 
@@ -283,6 +284,13 @@ CMAKE_OPTS=(
 
 info "Running CMake configure..."
 cmake -G Ninja -S "$QT_SOURCE_DIR" -B "$BUILD_DIR" "${CMAKE_OPTS[@]}"
+
+# CONFIGURE_ONLY=1: stop here. tools/check.sh then builds in parts, each
+# short enough for one command of an unattended agent.
+if [ -n "${CONFIGURE_ONLY:-}" ]; then
+    info "Configured $BUILD_DIR (CONFIGURE_ONLY is set: no build, no install)."
+    exit 0
+fi
 
 info "Building..."
 cmake --build "$BUILD_DIR" --parallel "$(nproc)"
