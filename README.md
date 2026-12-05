@@ -48,9 +48,13 @@ Stage 1 and then the check. It is the gate a change must pass, and it has
 steps (`sources`, `configure`, `build`, `stage1`, `native-sim`) for callers
 that may not run one command for 15 minutes.
 
-`tools/check-native-sim.sh` builds `examples/quick-min`, runs it under a
-private Xvfb display and compares six pixels with what the QML draws. It
-needs SDL2 development files, Xvfb and ImageMagick.
+`tools/check-native-sim.sh` builds two examples, `examples/quick-min` (Qt
+Quick) and `examples/widgets-min` (Qt Widgets, QPainter), runs each under a
+private Xvfb display and compares six pixels with what the example draws.
+The expected pixels are in `examples/<name>/pixels.txt`, one
+`x,y colour description` per line. It prints one line per point and PASS or
+FAIL per example, and exits 0 only when every point of both examples
+matches. It needs SDL2 development files, Xvfb and ImageMagick.
 
 To run an application of your own in a window:
 

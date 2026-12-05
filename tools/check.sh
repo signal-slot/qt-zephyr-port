@@ -1,6 +1,7 @@
 #!/bin/bash
 # check.sh: the gate of this repository. A change passes when Qt builds for
-# Zephyr's native_sim with it and examples/quick-min draws what it should.
+# Zephyr's native_sim with it and examples/quick-min and examples/widgets-min
+# draw what they should.
 #
 #   tools/check.sh            every step, in order
 #   tools/check.sh <step>     one step: sources, configure, build, stage1,
