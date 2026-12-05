@@ -165,13 +165,6 @@ CMAKE_OPTS=(
     # minimalegl), which need the generic Unix font database / event
     # dispatcher Qt does not build on Zephyr.  The qzephyr plugin is the
     # only platform here.
-    # The host has wayland-scanner (it comes with SDL2's development
-    # package), and qtbase turns the host tool "qtwaylandscanner" on for any
-    # OS it does not exclude by name; Zephyr is not excluded yet.
-    -DFEATURE_qtwaylandscanner=OFF
-    # Qt finds <linux/fb.h> on the host and would build the LinuxFB platform
-    # plugin; the only platform plugin of a Zephyr build is qzephyr.
-    -DFEATURE_linuxfb=OFF
     -DFEATURE_eglfs=OFF
     -DFEATURE_vulkan=OFF
     # quick_vectorimage compiles SVG resources to QML at build-time via
