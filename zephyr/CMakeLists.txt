@@ -147,6 +147,14 @@ endif()
 target_sources(app PRIVATE
     "${CMAKE_CURRENT_LIST_DIR}/../src/qzephyr_dispatcher_glue.cpp"
 )
+# The glue includes the dispatcher's private header, which is not installed
+# (the dispatcher is deferred to Stage 2). Only this file sees the directory:
+# on the include path of all of `app` its headers would be found by bare name.
+# TARGET_DIRECTORY: a source property is read in the directory of the target,
+# and `app` is created by the application, not here.
+set_property(SOURCE "${CMAKE_CURRENT_LIST_DIR}/../src/qzephyr_dispatcher_glue.cpp"
+    TARGET_DIRECTORY app
+    APPEND PROPERTY INCLUDE_DIRECTORIES "${QT_QTBASE_SOURCE}/src/corelib/kernel")
 
 # QPA plugin import + display-side glue (QZephyrScreen format / size,
 # QPainter frame output, and with CONFIG_QT_OPENGL the scan-out buffers

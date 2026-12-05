@@ -7,6 +7,11 @@
  * zephyr/CMakeLists.txt) so the kernel's call lands here and the Qt main
  * gets a real argument vector. */
 
+/* setenv() and strtok_r() are POSIX, not ISO C. Zephyr compiles C as -std=c17,
+ * where glibc (native_sim) declares them only on request; newlib and
+ * picolibc declare them anyway. */
+#define _POSIX_C_SOURCE 200809L
+
 #include <stdlib.h>
 #include <string.h>
 

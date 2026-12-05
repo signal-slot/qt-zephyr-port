@@ -5,7 +5,9 @@
 // which only compiles inside `west build`.  One TU, compiled for every
 // CONFIG_QT firmware regardless of the display glue in use.
 
-#include "../../qtbase/src/corelib/kernel/qeventdispatcher_zephyr_p.h"
+// Found through the include directory zephyr/CMakeLists.txt sets on this
+// file: qtbase/src/corelib/kernel of QT_SOURCE_DIR.
+#include "qeventdispatcher_zephyr_p.h"
 #ifdef CONFIG_QT_GUI
 #include <QtCore/qeventloop.h>
 #include <qpa/qwindowsysteminterface.h>

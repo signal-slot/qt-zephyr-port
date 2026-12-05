@@ -1,0 +1,8 @@
+/*
+ * native_sim: the SDL display of the board is 480x320 by default. 1024x600 is
+ * the size the examples in this repository are laid out for.
+ */
+&sdl_dc {
+	width = <1024>;
+	height = <600>;
+};

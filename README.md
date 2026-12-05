@@ -1,0 +1,73 @@
+# qt-zephyr-port
+
+The Zephyr layer of the Qt 6 port to Zephyr RTOS.
+
+The Qt sources are in [qt6-for-zephyr](https://github.com/signal-slot/qt6-for-zephyr)
+and its module forks. They hold only the support for Zephyr as an operating
+system and name no board. Everything that names a board is here:
+
+| Path | What it is |
+|---|---|
+| `zephyr/`, `cmake/`, `src/` | The Zephyr module (`CONFIG_QT`): links the Qt archives into a Zephyr application, display and touch glue |
+| `qt-app/` | The Zephyr application that wraps an unmodified Qt application (`-DQT_APP_DIR=...`), with one configuration per board in `qt-app/boards/` |
+| `build-qt-zephyr-*.sh` | Stage 1: cross-build Qt as static archives, one script per target |
+| `tools/` | Checks and per-board build wrappers |
+| `examples/` | Small Qt applications and the RT1170 firmware examples |
+| `docs/` | Per-board notes |
+
+## The two stages
+
+1. **Stage 1** builds Qt as static archives without Zephyr's headers
+   (`build-qt-zephyr-<target>.sh`). It needs a host Qt of the same version
+   for `moc`, `rcc` and the other tools.
+2. **Stage 2** is an ordinary Zephyr build of `qt-app/` with this repository
+   as a module. It compiles the few Qt files that need Zephyr's headers and
+   links the Stage 1 archives.
+
+Both stages take the Qt checkout as `QT_SOURCE_DIR`.
+
+## Start on native_sim
+
+`native_sim` runs Zephyr and Qt as one Linux process. It needs no hardware,
+so it is the first place to try a change. Boards come after it.
+
+```sh
+export QT_SOURCE_DIR=/path/to/qt6-for-zephyr     # branch dev, 6.12, 6.11.3, ...
+export QT_HOST_PATH=/path/to/host-qt             # same Qt version
+export ZEPHYR_BASE=/path/to/zephyr
+export PREFIX=/path/to/qt-zephyr-native-sim
+
+./build-qt-zephyr-native-sim.sh                  # Stage 1
+
+QT_ZEPHYR_PREFIX=$PREFIX tools/check-native-sim.sh   # Stage 2, run, compare pixels
+```
+
+`tools/check-native-sim.sh` builds `examples/quick-min`, runs it under a
+private Xvfb display and compares six pixels with what the QML draws. It
+needs SDL2 development files, Xvfb and ImageMagick.
+
+To run an application of your own in a window:
+
+```sh
+export QT_ZEPHYR_PREFIX=$PREFIX
+west build -b native_sim/native/64 qt-app -- \
+    -DZEPHYR_EXTRA_MODULES=$PWD -DQT_APP_DIR=/path/to/your/qt-app
+./build/zephyr/zephyr.exe
+```
+
+Outside a west workspace, call `cmake` directly and pass
+`-DZEPHYR_MODULES=$PWD`: Zephyr reads `ZEPHYR_EXTRA_MODULES` only inside a
+workspace.
+
+The native_sim link is strict. A board link passes
+`--unresolved-symbols=ignore-all`, so a missing symbol there is a fault at
+run time; on native_sim it is a link error.
+
+## Boards
+
+| Target | Stage 1 | Notes |
+|---|---|---|
+| native_sim (x86_64) | `build-qt-zephyr-native-sim.sh` | raster, SDL display |
+| NXP MIMXRT1170-EVKB (Cortex-M7) | `build-qt-zephyr-rt1170.sh` | raster |
+| Toradex Verdin AM62P (Cortex-A53) | `build-qt-zephyr-am62p.sh` | OpenGL ES through YakoGL, see `docs/qt-yakogl-am62p.md` |
+| Raspberry Pi 4 (Cortex-A72) | `build-qt-zephyr-rpi4.sh` | raster, or OpenGL ES with `WITH_GL=1` |

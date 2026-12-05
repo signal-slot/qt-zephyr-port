@@ -9,6 +9,12 @@ menuconfig QT
 	# time, which would silently disable CONFIG_QT.  The module's
 	# zephyr/CMakeLists.txt fails the configure with a clear message
 	# instead if those features are not on.
+	#
+	# POLL is different: QEventDispatcherZephyr waits with k_poll() and is
+	# woken with a k_poll_signal, in every configuration. The board
+	# configurations got it through POSIX_API; a board without POSIX_API
+	# (native_sim) linked without it and failed on z_impl_k_poll.
+	select POLL
 	help
 	  Enable Qt 6 application support.  Links the Qt6 Cortex-M7 static
 	  archives from QT_ZEPHYR_PREFIX and the per-board Zephyr glue
