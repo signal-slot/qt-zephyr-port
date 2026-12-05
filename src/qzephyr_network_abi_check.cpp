@@ -1,6 +1,6 @@
 // Compile-time check that Zephyr's socket structs, with this application's
 // Kconfig, have the layouts QtNetwork was compiled with in Stage 1
-// (zephyr-module/stage1-net-shim, WITH_NETWORK=1 in build-qt-zephyr-rpi4.sh).
+// (stage1-net-shim, WITH_NETWORK=1 in build-qt-zephyr-rpi4.sh).
 //
 // The lists are in zephyr_net_shim_layout.h; the shim checks its own structs
 // against the same lists.  A failure here means the Qt build and the firmware

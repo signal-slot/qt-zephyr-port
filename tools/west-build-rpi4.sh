@@ -12,6 +12,8 @@
 #   QT_ZEPHYR_PREFIX   the build-qt-zephyr-rpi4.sh WITH_GL=1 install (default ~/qt-zephyr-rpi4-gl)
 #   QT_HOST_PATH       host Qt (moc, rcc, qmlimportscanner; the one Stage 1 used)
 #                      (default ~/qt-x11-sim)
+#   QT_SOURCE_DIR      the qt6-for-zephyr checkout QT_ZEPHYR_PREFIX was built from (the
+#                      module compiles qtbase's deferred event dispatcher from it)
 #   QT_APP_DIR         the (unmodified) Qt application directory
 #   BUILD_DIR          west build directory (default build/qt-rpi4-gl)
 #   RUSTUP_TOOLCHAIN   for YakoGL's Rust part (default nightly, for -Z build-std=core;
@@ -30,6 +32,7 @@ YAKOGL_DIR="${YAKOGL_DIR:-$HOME/org/yakogl}"
 export QT_ZEPHYR_PREFIX="${QT_ZEPHYR_PREFIX:-$HOME/qt-zephyr-rpi4-gl}"
 QT_HOST_PATH="${QT_HOST_PATH:-$HOME/qt-x11-sim}"
 QT_APP_DIR="${QT_APP_DIR:?set QT_APP_DIR to the Qt application directory}"
+QT_SOURCE_DIR="${QT_SOURCE_DIR:?set QT_SOURCE_DIR to the qt6-for-zephyr checkout QT_ZEPHYR_PREFIX was built from}"
 BUILD_DIR="${BUILD_DIR:-build/qt-rpi4-gl}"
 export ZEPHYR_BASE ZEPHYR_TOOLCHAIN_VARIANT="${ZEPHYR_TOOLCHAIN_VARIANT:-zephyr}"
 export RUSTUP_TOOLCHAIN="${RUSTUP_TOOLCHAIN:-nightly}"
@@ -58,6 +61,7 @@ set -x
 west build -p auto -b rpi_4b/bcm2711 -d "$BUILD_DIR" "$QT_MODULE/qt-app" -- \
     -DZEPHYR_EXTRA_MODULES="$QT_MODULE;$YAKOGL_DIR" \
     -DQT_APP_DIR="$QT_APP_DIR" \
+    -DQT_SOURCE_DIR="$QT_SOURCE_DIR" \
     -DQT_HOST_PATH="$QT_HOST_PATH" \
     -DEXTRA_CONF_FILE="$BOARDS/rpi_4b_bcm2711_gl.conf" \
     -DEXTRA_DTC_OVERLAY_FILE="$BOARDS/rpi_4b_bcm2711_gl.overlay" \

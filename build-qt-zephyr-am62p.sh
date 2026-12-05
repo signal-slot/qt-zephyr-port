@@ -37,8 +37,12 @@
 set -e
 
 PREFIX="${PREFIX:-${HOME}/qt-zephyr-am62p}"
-QT_SOURCE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-BUILD_DIR="${BUILD_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/build-qt-zephyr-am62p}"
+# This repository (the Zephyr layer) and the Qt sources (a qt6-for-zephyr
+# checkout) are two checkouts: the Qt one is named by QT_SOURCE_DIR.
+HERE="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
+QT_SOURCE_DIR="${QT_SOURCE_DIR:?set QT_SOURCE_DIR to the qt6-for-zephyr checkout to build}"
+QT_SOURCE_DIR="$(cd "$QT_SOURCE_DIR" && pwd)"
+BUILD_DIR="${BUILD_DIR:-$QT_SOURCE_DIR/build-qt-zephyr-am62p}"
 ZEPHYR_SDK_INSTALL_DIR="${ZEPHYR_SDK_INSTALL_DIR:-${HOME}/org/zephyrproject/zephyr-sdk-1.0.1}"
 ZEPHYR_BASE="${ZEPHYR_BASE:-${HOME}/org/zephyrproject/zephyrproject/zephyr}"
 QT_HOST_PATH="${QT_HOST_PATH:-${HOME}/qt-x11-sim}"
@@ -414,4 +418,4 @@ cmake --install "$BUILD_DIR"
 
 info "Done.  Qt6 (AM62P Cortex-A53 static libs) installed under $PREFIX/lib."
 info "Qt Quick's GLSL ES 1.00 shaders for YakoGL's offline table are in the .qsb"
-info "files under $BUILD_DIR/qtdeclarative -- see zephyr-module/tools/qt_qsb_to_glsl.py."
+info "files under $BUILD_DIR/qtdeclarative -- see tools/qt_qsb_to_glsl.py."

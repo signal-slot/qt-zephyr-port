@@ -223,7 +223,7 @@ endfunction()
         # its materials pre-generated here by the host shadergen from the
         # module's QML files -- what qt6_add_materials() does for apps that
         # call it themselves (offlineshaders).  The generated .qsbc is what
-        # zephyr-module/tools/qsb2glsl turns into GLSL ES 1.00 sources for
+        # tools/qsb2glsl turns into GLSL ES 1.00 sources for
         # the table; variants shadergen cannot foresee (a texture map set
         # at run time) are harvested from the console instead
         # (tools/harvest-shaders.py).

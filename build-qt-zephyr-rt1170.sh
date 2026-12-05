@@ -24,8 +24,12 @@
 set -e
 
 PREFIX="${PREFIX:-${HOME}/qt-zephyr-rt1170}"
-QT_SOURCE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-BUILD_DIR="${BUILD_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/build-qt-zephyr-rt1170}"
+# This repository (the Zephyr layer) and the Qt sources (a qt6-for-zephyr
+# checkout) are two checkouts: the Qt one is named by QT_SOURCE_DIR.
+HERE="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
+QT_SOURCE_DIR="${QT_SOURCE_DIR:?set QT_SOURCE_DIR to the qt6-for-zephyr checkout to build}"
+QT_SOURCE_DIR="$(cd "$QT_SOURCE_DIR" && pwd)"
+BUILD_DIR="${BUILD_DIR:-$QT_SOURCE_DIR/build-qt-zephyr-rt1170}"
 ZEPHYR_SDK_INSTALL_DIR="${ZEPHYR_SDK_INSTALL_DIR:-${HOME}/org/zephyrproject/zephyr-sdk-1.0.1}"
 ZEPHYR_BASE="${ZEPHYR_BASE:-${HOME}/org/zephyrproject/zephyrproject/zephyr}"
 QT_HOST_PATH="${QT_HOST_PATH:-${HOME}/qt-x11-sim}"

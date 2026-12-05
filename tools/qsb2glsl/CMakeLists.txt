@@ -4,7 +4,7 @@
 # source text) can be built from them.  Host tool: build against the host
 # Qt (QT_HOST_PATH, the same one Stage 1 used for qsb).
 #
-#   cmake -S zephyr-module/tools/qsb2glsl -B build/qsb2glsl \
+#   cmake -S tools/qsb2glsl -B build/qsb2glsl \
 #         -DCMAKE_PREFIX_PATH=$HOME/qt-x11-sim && cmake --build build/qsb2glsl
 #   build/qsb2glsl/qsb2glsl -o yakogl/tools/shaders/qt build-qt-zephyr-am62p/qtdeclarative
 cmake_minimum_required(VERSION 3.16)

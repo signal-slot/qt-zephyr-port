@@ -11,13 +11,14 @@ is unchanged; this is the second board, and the first with a GPU.
 | Repository | What changed |
 | --- | --- |
 | `qtbase` (fork) | `mkspecs/zephyr-aarch64-g++` (Stage 1 spec for the AArch64 SDK, picolibc shims); the 64-bit `__atomic_*_8` stubs are compiled for 32-bit ARM only; the `qzephyr` QPA gets an EGL platform context (`qzephyrglcontext.*`), pbuffer offscreen surfaces, and a swap chain over the board's scan-out buffers in `QZephyrWindow`, all behind `QT_FEATURE_egl` (define `QZEPHYR_WITH_EGL`). |
-| `qt6-for-zephyr` | `build-qt-zephyr-am62p.sh` (Stage 1 for AArch64 with `FEATURE_opengles2` + `FEATURE_egl` against YakoGL's headers); `zephyr-module`: `CONFIG_QT_OPENGL`, the `QT_DISPLAY_GLUE` choice with the AM62P DSS glue (`src/qzephyr_display_dss.cpp`), the Verdin board conf + overlay, `tools/qsb2glsl` (extracts Qt's GLSL ES 1.00 from `.qsb`). |
+| `qt-zephyr-port` (this repository) | `build-qt-zephyr-am62p.sh` (Stage 1 for AArch64 with `FEATURE_opengles2` + `FEATURE_egl` against YakoGL's headers); the Zephyr module: `CONFIG_QT_OPENGL`, the `QT_DISPLAY_GLUE` choice with the AM62P DSS glue (`src/qzephyr_display_dss.cpp`), the Verdin board conf + overlay, `tools/qsb2glsl` (extracts Qt's GLSL ES 1.00 from `.qsb`). |
 | `yakogl` | `glsl2usc.py` accepts Qt's struct-typed uniform instances (`struct buf {..}; uniform buf _16;` addressed as `_16.qt_Matrix`) and reports the dotted names to `glGetUniformLocation`; `struct shc_shader.uniforms` is a pointer to a per-shader table (no 8-uniform cap); EGL fence syncs are real (a fence records the last submitted kick and signals when the backend reports it complete); `tools/shaders/qt/` holds the Qt shader sources. |
 
 ## Stage 1: Qt for AArch64 with GL
 
 ```sh
 ZEPHYR_SDK_INSTALL_DIR=... ZEPHYR_BASE=... QT_HOST_PATH=... \
+QT_SOURCE_DIR=/path/to/qt6-for-zephyr \
 YAKOGL_DIR=/path/to/powervr-bxs-am62p/yakogl ./build-qt-zephyr-am62p.sh
 ```
 
@@ -40,8 +41,9 @@ same stand-in SDK so `find_package(Qt6 COMPONENTS Gui)` resolves the exported
 ```sh
 export QT_ZEPHYR_PREFIX=$HOME/qt-zephyr-am62p
 west build -p always -b verdin_am62p/am62p54/a53 -d build/qt \
-    <qt6-for-zephyr>/zephyr-module/qt-app -- \
-    -DZEPHYR_EXTRA_MODULES="<safeui>;<powervr-bxs-am62p>;<powervr-bxs-am62p>/yakogl;<qt6-for-zephyr>/zephyr-module" \
+    <qt-zephyr-port>/qt-app -- \
+    -DZEPHYR_EXTRA_MODULES="<safeui>;<powervr-bxs-am62p>;<powervr-bxs-am62p>/yakogl;<qt-zephyr-port>" \
+    -DQT_SOURCE_DIR=/path/to/qt6-for-zephyr \
     -DQT_APP_DIR=/path/to/a/qt-app
 BOARD_HOST=torizon@<board> <powervr-bxs-am62p>/tools/kexec-zephyr/kexec_run.sh build/qt/zephyr/zephyr.bin
 ```
@@ -86,7 +88,7 @@ GLES2 RHI backend passes the "GLSL 100 es" entry of each `.qsb` pack unchanged,
 so the exact bytes come from the Stage 1 build:
 
 ```sh
-cmake -S zephyr-module/tools/qsb2glsl -B build/qsb2glsl -DCMAKE_PREFIX_PATH=$QT_HOST_PATH
+cmake -S tools/qsb2glsl -B build/qsb2glsl -DCMAKE_PREFIX_PATH=$QT_HOST_PATH
 cmake --build build/qsb2glsl
 build/qsb2glsl/qsb2glsl -o <yakogl>/tools/shaders/qt build-qt-zephyr-am62p/qtdeclarative
 PCO_SHC=... <yakogl>/tools/glsl2usc.sh

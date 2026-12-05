@@ -5,7 +5,7 @@
 // crosses the boundary, so the same lists are checked on both sides:
 //   - Stage 1: zephyr_net_shim.h checks its own structs (every Qt compile that
 //     includes a socket header);
-//   - Stage 2: zephyr-module/src/qzephyr_network_abi_check.cpp checks
+//   - Stage 2: src/qzephyr_network_abi_check.cpp checks
 //     Zephyr's structs, with the application's Kconfig (CONFIG_QT_NETWORK).
 // The values are Zephyr v4.5.0's, for aarch64, with CONFIG_NET_IPV4=y and
 // CONFIG_NET_IPV6=y.

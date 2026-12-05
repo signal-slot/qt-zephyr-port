@@ -225,7 +225,7 @@ extern "C" bool qzephyr_gl_native_window(int index, struct gles_native_window *o
 
 // Rows are hex RGB, a repeated pixel as "rrggbb*N." (the serial console is
 // slow: a UI is mostly flat areas, and every second printing stalls rendering).
-// Decoded on the host by zephyr-module/tools/fbdump2png.py.
+// Decoded on the host by tools/fbdump2png.py.
 static bool s_dumping;   // the idle dump must not start while a dump prints
 
 static void print_row(const char *kind, int tag, int y, const uint8_t *px, int n, int step)

@@ -11,7 +11,7 @@
 #     (github.com/signal-slot/yakogl; YAKOGL_DIR, default ~/org/yakogl).  As in
 #     build-qt-zephyr-am62p.sh, Qt is built against YakoGL's headers and two
 #     empty stand-in archives; the real GL/EGL symbols come from YakoGL's
-#     Zephyr module in Stage 2 (zephyr-module/qt-app/boards/
+#     Zephyr module in Stage 2 (qt-app/boards/
 #     rpi_4b_bcm2711_gl.conf).  The default PREFIX and BUILD_DIR get a "-gl"
 #     suffix, so the two builds do not mix.  The GL build also needs the
 #     qtbase change that gives QZephyrScreen a 32-bit depth for
@@ -19,7 +19,7 @@
 #     window surface is refused).
 #   - WITH_NETWORK=1: QtNetwork (FEATURE_network=ON).  picolibc has no socket
 #     headers, so Stage 1 compiles Qt against stand-ins with Zephyr v4.5.0's
-#     layouts (zephyr-module/stage1-net-shim); the sockets themselves come
+#     layouts (stage1-net-shim); the sockets themselves come
 #     from Zephyr in Stage 2 (CONFIG_QT_NETWORK=y, plus the network driver
 #     and stack settings of the application).  The default PREFIX and
 #     BUILD_DIR get a "-net" suffix (after "-gl").
@@ -48,8 +48,12 @@ esac
 NET_SUFFIX=""
 [ "$WITH_NETWORK" = "1" ] && NET_SUFFIX="-net"
 PREFIX="${PREFIX:-${HOME}/qt-zephyr-rpi4${GL_SUFFIX}${NET_SUFFIX}}"
-QT_SOURCE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-BUILD_DIR="${BUILD_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/build-qt-zephyr-rpi4${GL_SUFFIX}${NET_SUFFIX}}"
+# This repository (the Zephyr layer) and the Qt sources (a qt6-for-zephyr
+# checkout) are two checkouts: the Qt one is named by QT_SOURCE_DIR.
+HERE="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
+QT_SOURCE_DIR="${QT_SOURCE_DIR:?set QT_SOURCE_DIR to the qt6-for-zephyr checkout to build}"
+QT_SOURCE_DIR="$(cd "$QT_SOURCE_DIR" && pwd)"
+BUILD_DIR="${BUILD_DIR:-$QT_SOURCE_DIR/build-qt-zephyr-rpi4${GL_SUFFIX}${NET_SUFFIX}}"
 YAKOGL_DIR="${YAKOGL_DIR:-${HOME}/org/yakogl}"
 ZEPHYR_SDK_INSTALL_DIR="${ZEPHYR_SDK_INSTALL_DIR:-${HOME}/org/zephyrproject/zephyr-sdk-1.0.1}"
 ZEPHYR_BASE="${ZEPHYR_BASE:-${HOME}/org/zephyrproject/zephyrproject/zephyr}"
@@ -73,7 +77,7 @@ fi
     || error "Zephyr source headers not found under $ZEPHYR_BASE/include/zephyr"
 [ -d "$QT_HOST_PATH" ] || error "QT_HOST_PATH (host Qt6 tools) not found at $QT_HOST_PATH"
 
-NET_SHIM_DIR="$QT_SOURCE_DIR/zephyr-module/stage1-net-shim"
+NET_SHIM_DIR="$HERE/stage1-net-shim"
 NET_TOOLCHAIN_INC=""
 if [ "$WITH_NETWORK" = "1" ]; then
     [ -f "$NET_SHIM_DIR/zephyr_net_shim.h" ] \
@@ -97,8 +101,8 @@ GL_OPTS=(
 if [ "$WITH_GL" = "1" ]; then
     [ -f "$YAKOGL_DIR/include/GLES2/gl2.h" ] && [ -f "$YAKOGL_DIR/include/EGL/egl.h" ] \
         || error "YAKOGL_DIR ($YAKOGL_DIR) has no include/GLES2/gl2.h + include/EGL/egl.h"
-    # shellcheck source=zephyr-module/tools/rpi4-pins.sh
-    . "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/zephyr-module/tools/rpi4-pins.sh"
+    # shellcheck source=tools/rpi4-pins.sh
+    . "$HERE/tools/rpi4-pins.sh"
     rpi4_check_pin YakoGL "$YAKOGL_DIR" "$RPI4_YAKOGL_COMMIT" || exit 1
     # The GL "SDK" Qt's FindGLESv2 / FindEGL modules see: YakoGL's Khronos
     # headers and two empty archives named libGLESv2.a / libEGL.a (Qt only
@@ -236,7 +240,7 @@ add_compile_definitions(
 # path so the shims take precedence for these specific headers without
 # affecting any other resolution.
 include_directories(BEFORE SYSTEM "$QT_SOURCE_DIR/qtbase/mkspecs/zephyr-aarch64-g++/stage1-shim")
-# WITH_NETWORK=1: the socket headers (zephyr-module/stage1-net-shim).
+# WITH_NETWORK=1: the socket headers (stage1-net-shim).
 $NET_TOOLCHAIN_INC
 $GL_TOOLCHAIN_INC
 set(CMAKE_C_FLAGS_INIT   "\${CPU_FLAGS}")

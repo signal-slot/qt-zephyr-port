@@ -41,8 +41,19 @@ zephyr_compile_options(-fno-short-enums)
 # Both Stage 1 deferred TUs and QML cache loaders carry Q_OBJECT.
 set_target_properties(app PROPERTIES AUTOMOC ON)
 
-# Repo root (two levels up from zephyr-module/zephyr/).
-set(QT_QTBASE_SOURCE "${CMAKE_CURRENT_LIST_DIR}/../../qtbase")
+# The Qt sources Stage 1 was built from (a qt6-for-zephyr checkout). This
+# module is a repository of its own, so the checkout is named, not found by
+# a relative path: QT_SOURCE_DIR as a CMake variable (-DQT_SOURCE_DIR=...) or
+# in the environment. It is cached, so a later reconfigure does not depend on
+# the environment of that shell.
+set(QT_SOURCE_DIR "$ENV{QT_SOURCE_DIR}" CACHE PATH "The qt6-for-zephyr checkout Stage 1 was built from")
+if(NOT EXISTS "${QT_SOURCE_DIR}/qtbase/src/corelib/kernel/qeventdispatcher_zephyr.cpp")
+    message(FATAL_ERROR
+        "qt-zephyr-port: QT_SOURCE_DIR ('${QT_SOURCE_DIR}') is not a qt6-for-zephyr "
+        "checkout with qtbase: set it (CMake variable or environment) to the Qt "
+        "sources QT_ZEPHYR_PREFIX was built from.")
+endif()
+set(QT_QTBASE_SOURCE "${QT_SOURCE_DIR}/qtbase")
 
 # Core-only glue: the event dispatcher is required whenever Qt is in
 # use (CONFIG_QT=y), regardless of GUI / input choices.  Stage 2

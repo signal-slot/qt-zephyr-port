@@ -5,10 +5,10 @@
 # Zephyr-side glue (display + touch bridges, dispatcher factory, font
 # data, QPA plugin import, libc stubs that need <zephyr/kernel.h>).
 #
-# Activate by adding `manifest.projects[].path: qt5/zephyr-module` to
-# the west.yml of the workspace, or by passing
-# `-DZEPHYR_EXTRA_MODULES=<repo>/qt5/zephyr-module` on the west build
-# command line.
+# Activate by adding this repository as a project of the workspace's
+# west.yml, or by passing `-DZEPHYR_EXTRA_MODULES=<this repository>` on
+# the west build command line. The Qt sources Stage 1 was built from are
+# named by QT_SOURCE_DIR (zephyr/CMakeLists.txt).
 build:
   cmake: zephyr
   kconfig: zephyr/Kconfig
