@@ -23,9 +23,10 @@
 #   Q6Z_WORK       directory for sources, build trees and the install
 #                  (required; it is outside this checkout so that nothing of
 #                  it comes back with a change)
-#   QT_BRANCH      branch or tag of qt6-for-zephyr to check against: dev
-#                  (the default, where work lands) or a release tag such
-#                  as v6.12.1
+#   QT_BRANCH      branch or tag of qt6-for-zephyr to check against. The
+#                  default is the work branch: the branch with the name of
+#                  the newest Qt release (6.12.1). Also: a release tag
+#                  such as v6.11.3, or dev
 #   QT_SOURCE_DIR  use this qt6-for-zephyr checkout as it is; `sources` then
 #                  does nothing
 #   QT_MODULE_DIRS for a change in a Qt fork: "qtbase=/path/to/checkout", or
@@ -44,7 +45,7 @@ HERE="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
 LAYER="$(dirname "$HERE")"
 : "${Q6Z_WORK:?set Q6Z_WORK to a directory for sources and build trees}"
 : "${ZEPHYR_BASE:?set ZEPHYR_BASE to the Zephyr sources}"
-QT_BRANCH="${QT_BRANCH:-dev}"
+QT_BRANCH="${QT_BRANCH:-}"
 SUPER_URL=https://github.com/signal-slot/qt6-for-zephyr.git
 SUBMODULES="qtbase qtdeclarative qtshadertools qtsvg"
 mkdir -p "$Q6Z_WORK" || exit 2
@@ -88,6 +89,12 @@ host_qt() {
 
 step_sources() {
     if [ $own_sources -eq 0 ]; then say "sources: QT_SOURCE_DIR is given: $QT_SOURCE_DIR"; return; fi
+    if [ -z "$QT_BRANCH" ]; then
+        # Work lands on the branch with the name of the newest Qt release.
+        QT_BRANCH="$(git ls-remote --heads "$SUPER_URL" \
+            | sed -n 's#.*refs/heads/\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)$#\1#p' | sort -V | tail -1)"
+        [ -n "$QT_BRANCH" ] || die "sources: qt6-for-zephyr has no work branch (set QT_BRANCH)"
+    fi
     if [ ! -d "$QT_SOURCE_DIR/.git" ]; then
         logged "$Q6Z_WORK/sources.log" git clone --depth 1 -b "$QT_BRANCH" "$SUPER_URL" "$QT_SOURCE_DIR"
     else
