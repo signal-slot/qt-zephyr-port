@@ -8,9 +8,8 @@
 #      take the port commits (what the fork's branch has on top of upstream),
 #      and put them on upstream as it is now: the branch head for dev, 6.12
 #      and 6.11, the tag vX.Y.Z for a release branch X.Y.Z.
-#      New work comes in on dev: commits that connected merged into the fork's
-#      connected/integration branch are added to dev, and what dev gained is
-#      carried to every other branch.
+#      New work comes in on dev, as pull requests merged on GitHub; what dev
+#      gained is carried to every other branch.
 #   2. qt6-for-zephyr, per branch: upstream qt5 plus one commit that points
 #      the four modules at the forks' new heads.
 #   3. Check each branch that changed with tools/check.sh (Qt builds for
@@ -102,15 +101,7 @@ replay() { # <module> <target>
     # shellcheck disable=SC2086
     while IFS=$'\t' read -r c k; do have[$k]=1; done < <(keyed "$d" $port)
 
-    if [ "$t" = dev ]; then
-        # New work: what connected merged that dev does not have yet.
-        if git -C "$d" rev-parse -q --verify refs/remotes/origin/connected/integration > /dev/null; then
-            # shellcheck disable=SC2046
-            while IFS=$'\t' read -r c k; do
-                [ -n "${have[$k]:-}" ] || extra="$extra $c"
-            done < <(keyed "$d" $(git -C "$d" rev-list --reverse --no-merges --topo-order "$cur..refs/remotes/origin/connected/integration"))
-        fi
-    else
+    if [ "$t" != dev ]; then
         # What dev has after the last commit this branch shares with it.
         local seen=0 tail=""
         # shellcheck disable=SC2086
