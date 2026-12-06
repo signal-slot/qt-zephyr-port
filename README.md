@@ -4,7 +4,27 @@ The Zephyr layer of the Qt 6 port to Zephyr RTOS.
 
 The Qt sources are in [qt6-for-zephyr](https://github.com/signal-slot/qt6-for-zephyr)
 and its module forks. They hold only the support for Zephyr as an operating
-system and name no board. Everything that names a board is here:
+system and name no board.
+
+## Get the Qt sources
+
+Each Qt release with Zephyr support has a tag with Qt's own name for the
+release: `v6.12.1` is Qt's `v6.12.1` plus the commits of the port. A tag
+never moves. Take a tag:
+
+```sh
+git clone -b v6.12.1 https://github.com/signal-slot/qt6-for-zephyr.git
+cd qt6-for-zephyr
+git submodule update --init --depth 1 qtbase qtdeclarative qtshadertools qtsvg
+```
+
+Add the other modules you need (`qtquick3d`, ...) to the last command. The
+branch `dev` is where work on the port lands, on top of the newest release;
+it is for people who change the port.
+
+## What is here
+
+Everything that names a board is in this repository:
 
 | Path | What it is |
 |---|---|
@@ -32,7 +52,7 @@ Both stages take the Qt checkout as `QT_SOURCE_DIR`.
 so it is the first place to try a change. Boards come after it.
 
 ```sh
-export QT_SOURCE_DIR=/path/to/qt6-for-zephyr     # a release branch: 6.12.1, 6.11.3, ...
+export QT_SOURCE_DIR=/path/to/qt6-for-zephyr     # the checkout from above
 export QT_HOST_PATH=/path/to/host-qt             # same Qt version
 export ZEPHYR_BASE=/path/to/zephyr
 export PREFIX=/path/to/qt-zephyr-native-sim
@@ -43,7 +63,7 @@ QT_ZEPHYR_PREFIX=$PREFIX tools/check-native-sim.sh   # Stage 2, run, compare pix
 ```
 
 `tools/check.sh` does all of it from a clone of this repository alone: it
-fetches qt6-for-zephyr (`QT_BRANCH`, default: its newest release branch) into `Q6Z_WORK`, runs
+fetches qt6-for-zephyr (`QT_BRANCH`: `dev` by default, or a tag) into `Q6Z_WORK`, runs
 Stage 1 and then the check. It is the gate a change must pass, and it has
 steps (`sources`, `configure`, `build`, `stage1`, `native-sim`) for callers
 that may not run one command for 15 minutes. For a change in a Qt fork,
