@@ -25,7 +25,12 @@
 #                  it comes back with a change)
 #   QT_BRANCH      branch of qt6-for-zephyr to check against (default dev)
 #   QT_SOURCE_DIR  use this qt6-for-zephyr checkout as it is; `sources` then
-#                  does nothing (for a change in a Qt fork)
+#                  does nothing
+#   QT_MODULE_DIRS for a change in a Qt fork: "qtbase=/path/to/checkout", or
+#                  several, separated by spaces. `sources` puts a symbolic
+#                  link to each checkout in the place of that submodule, so
+#                  the build sees the checkout as it is, with what is not
+#                  committed yet.
 #   QT_HOST_PATH   host Qt of the same version (default: what `qt-host-path`
 #                  prints for the checkout; the VM image has that command)
 #   ZEPHYR_BASE    Zephyr sources
@@ -62,6 +67,14 @@ logged() { # <log> <command...>
     fi
 }
 
+# The checkout QT_MODULE_DIRS names for a submodule, or nothing.
+module_dir() { # <submodule>
+    local pair
+    for pair in ${QT_MODULE_DIRS:-}; do
+        case "$pair" in "$1="*) echo "${pair#*=}"; return ;; esac
+    done
+}
+
 host_qt() {
     if [ -z "${QT_HOST_PATH:-}" ]; then
         command -v qt-host-path > /dev/null \
@@ -81,9 +94,26 @@ step_sources() {
         logged "$Q6Z_WORK/sources.log" git -C "$QT_SOURCE_DIR" fetch --depth 1 origin "$QT_BRANCH"
         logged "$Q6Z_WORK/sources.log" git -C "$QT_SOURCE_DIR" checkout --detach FETCH_HEAD
     fi
+    local m dir fetch="" linked=""
+    for m in $SUBMODULES; do
+        dir="$(module_dir "$m")"
+        if [ -z "$dir" ]; then
+            # A link left by an earlier run with QT_MODULE_DIRS.
+            [ -L "$QT_SOURCE_DIR/$m" ] && rm "$QT_SOURCE_DIR/$m"
+            fetch="$fetch $m"
+        fi
+    done
     # shellcheck disable=SC2086
-    logged "$Q6Z_WORK/sources.log" git -C "$QT_SOURCE_DIR" submodule update --init --depth 1 $SUBMODULES
-    say "sources: qt6-for-zephyr $QT_BRANCH $(git -C "$QT_SOURCE_DIR" rev-parse --short HEAD), qtbase $(git -C "$QT_SOURCE_DIR/qtbase" rev-parse --short HEAD)"
+    [ -z "$fetch" ] || logged "$Q6Z_WORK/sources.log" git -C "$QT_SOURCE_DIR" submodule update --init --depth 1 $fetch
+    for m in $SUBMODULES; do
+        dir="$(module_dir "$m")"
+        [ -n "$dir" ] || continue
+        [ -f "$dir/.cmake.conf" ] || die "QT_MODULE_DIRS: $dir is not a checkout of $m"
+        rm -rf "${QT_SOURCE_DIR:?}/$m" && ln -s "$(cd "$dir" && pwd)" "$QT_SOURCE_DIR/$m" \
+            || die "QT_MODULE_DIRS: cannot link $m"
+        linked="$linked, $m is $dir"
+    done
+    say "sources: qt6-for-zephyr $QT_BRANCH $(git -C "$QT_SOURCE_DIR" rev-parse --short HEAD), qtbase $(git -C "$QT_SOURCE_DIR/qtbase" rev-parse --short HEAD)$linked"
 }
 
 step_configure() {
