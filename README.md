@@ -32,7 +32,7 @@ Both stages take the Qt checkout as `QT_SOURCE_DIR`.
 so it is the first place to try a change. Boards come after it.
 
 ```sh
-export QT_SOURCE_DIR=/path/to/qt6-for-zephyr     # branch dev, 6.12, 6.11.3, ...
+export QT_SOURCE_DIR=/path/to/qt6-for-zephyr     # a release branch: 6.12.1, 6.11.3, ...
 export QT_HOST_PATH=/path/to/host-qt             # same Qt version
 export ZEPHYR_BASE=/path/to/zephyr
 export PREFIX=/path/to/qt-zephyr-native-sim
@@ -43,7 +43,7 @@ QT_ZEPHYR_PREFIX=$PREFIX tools/check-native-sim.sh   # Stage 2, run, compare pix
 ```
 
 `tools/check.sh` does all of it from a clone of this repository alone: it
-fetches qt6-for-zephyr (`QT_BRANCH`, default `dev`) into `Q6Z_WORK`, runs
+fetches qt6-for-zephyr (`QT_BRANCH`, default: its newest release branch) into `Q6Z_WORK`, runs
 Stage 1 and then the check. It is the gate a change must pass, and it has
 steps (`sources`, `configure`, `build`, `stage1`, `native-sim`) for callers
 that may not run one command for 15 minutes. For a change in a Qt fork,

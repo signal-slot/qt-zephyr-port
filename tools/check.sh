@@ -23,7 +23,8 @@
 #   Q6Z_WORK       directory for sources, build trees and the install
 #                  (required; it is outside this checkout so that nothing of
 #                  it comes back with a change)
-#   QT_BRANCH      branch of qt6-for-zephyr to check against (default dev)
+#   QT_BRANCH      branch of qt6-for-zephyr to check against (default: its
+#                  newest release branch, where work lands)
 #   QT_SOURCE_DIR  use this qt6-for-zephyr checkout as it is; `sources` then
 #                  does nothing
 #   QT_MODULE_DIRS for a change in a Qt fork: "qtbase=/path/to/checkout", or
@@ -42,7 +43,7 @@ HERE="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
 LAYER="$(dirname "$HERE")"
 : "${Q6Z_WORK:?set Q6Z_WORK to a directory for sources and build trees}"
 : "${ZEPHYR_BASE:?set ZEPHYR_BASE to the Zephyr sources}"
-QT_BRANCH="${QT_BRANCH:-dev}"
+QT_BRANCH="${QT_BRANCH:-}"
 SUPER_URL=https://github.com/signal-slot/qt6-for-zephyr.git
 SUBMODULES="qtbase qtdeclarative qtshadertools qtsvg"
 mkdir -p "$Q6Z_WORK" || exit 2
@@ -86,11 +87,16 @@ host_qt() {
 
 step_sources() {
     if [ $own_sources -eq 0 ]; then say "sources: QT_SOURCE_DIR is given: $QT_SOURCE_DIR"; return; fi
+    if [ -z "$QT_BRANCH" ]; then
+        # The branches are Qt releases (6.12.1); the newest is where work lands.
+        QT_BRANCH="$(git ls-remote --heads "$SUPER_URL" \
+            | sed -n 's#.*refs/heads/\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)$#\1#p' | sort -V | tail -1)"
+        [ -n "$QT_BRANCH" ] || die "sources: qt6-for-zephyr has no release branch (set QT_BRANCH)"
+    fi
     if [ ! -d "$QT_SOURCE_DIR/.git" ]; then
         logged "$Q6Z_WORK/sources.log" git clone --depth 1 -b "$QT_BRANCH" "$SUPER_URL" "$QT_SOURCE_DIR"
     else
-        # The branches are replayed onto upstream and force-pushed, so take
-        # the branch as it is now, not a fast-forward.
+        # QT_BRANCH may be another branch than last time.
         logged "$Q6Z_WORK/sources.log" git -C "$QT_SOURCE_DIR" fetch --depth 1 origin "$QT_BRANCH"
         logged "$Q6Z_WORK/sources.log" git -C "$QT_SOURCE_DIR" checkout --detach FETCH_HEAD
     fi
