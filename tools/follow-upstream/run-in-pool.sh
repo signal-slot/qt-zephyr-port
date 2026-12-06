@@ -14,6 +14,11 @@
 #   TARGETS     passed to follow.sh (default: every branch)
 #   SSH_KEY     private key to push with (default: ssh-add's default keys)
 #   PUSH        0: replay and check only (default 1)
+#   CLONES      checkouts of the forks on this host to bring to the pushed
+#               branches afterwards (e.g. the ones connected starts work
+#               from), separated by spaces. A checkout is moved only when it
+#               is clean and has no change of its own: every commit it has
+#               beyond the new branch is, by subject, already in that branch.
 #
 # Exit status: follow.sh's. The report is printed at the end.
 
@@ -64,6 +69,25 @@ ssh $forward -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogL
     [ \$rc -eq 0 ] || tail -5 ~/follow.log
     exit \$rc"
 rc=$?
+
+# A moving branch was replaced, so a checkout that follows it cannot be
+# pulled: put it on the new branch, unless that would lose something.
+for clone in ${CLONES:-}; do
+    b="$(git -C "$clone" symbolic-ref -q --short HEAD)" || { echo "run-in-pool: $clone: not on a branch, left alone"; continue; }
+    git -C "$clone" fetch -q origin || { echo "run-in-pool: $clone: cannot fetch, left alone"; continue; }
+    git -C "$clone" rev-parse -q --verify "origin/$b" > /dev/null || continue
+    [ "$(git -C "$clone" rev-parse HEAD)" = "$(git -C "$clone" rev-parse "origin/$b")" ] && continue
+    if [ -n "$(git -C "$clone" status --porcelain --untracked-files=no)" ]; then
+        echo "run-in-pool: $clone: has uncommitted changes, left alone"; continue
+    fi
+    own="$(git -C "$clone" log --no-merges --format=%s "origin/$b..HEAD" | sort -u \
+           | grep -vxFf <(git -C "$clone" log --no-merges --format=%s -500 "origin/$b") | head -3)"
+    if [ -n "$own" ]; then
+        echo "run-in-pool: $clone: has commits that are not in origin/$b, left alone: $own"; continue
+    fi
+    git -C "$clone" checkout -q -B "$b" "origin/$b" && echo "run-in-pool: $clone: $b is now origin/$b"
+done
+
 trap - EXIT
 if [ $rc -eq 0 ]; then cleanup --success; else cleanup --failure; fi
 exit $rc
