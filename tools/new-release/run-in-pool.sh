@@ -9,7 +9,7 @@
 # The pushes go out from the machine with the caller's SSH key, through a
 # forwarded agent that lives only for this run: the key itself never leaves
 # the host. The key must be allowed to push to the port's repositories.
-# The pushes make new branches only.
+# The pushes make new tags, and move dev to them unless <from> is given.
 #
 # Environment:
 #   ORION_URL   the orion server (required by the orion command line)
