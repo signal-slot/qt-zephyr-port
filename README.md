@@ -19,8 +19,9 @@ git submodule update --init --depth 1 qtbase qtdeclarative qtshadertools qtsvg
 ```
 
 Add the other modules you need (`qtquick3d`, ...) to the last command. The
-branch `dev` is where work on the port lands, on top of the newest release;
-it is for people who change the port.
+branch `dev` is Qt's `dev` plus the commits of the port. Work on the port
+lands there; it is for people who change the port, and it is replaced when
+it is moved to a newer head of Qt's `dev`.
 
 ## What is here
 
