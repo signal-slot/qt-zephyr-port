@@ -3,11 +3,7 @@
 # machine of the orion pool and talks to it; nothing is built on this host.
 #
 # Install (as the user whose SSH key may push to the port's repositories):
-#   sed -e "s|@REPO@|/path/to/qt-zephyr-port|" -e "s|@ORION_URL@|http://server:2743|" \
-#       -e "s|@CLONES@|/path/to/qtbase-for-zephyr|" \
-#       qt6-for-zephyr-follow.service > ~/.config/systemd/user/qt6-for-zephyr-follow.service
-#   cp qt6-for-zephyr-follow.timer ~/.config/systemd/user/
-#   systemctl --user daemon-reload && systemctl --user enable --now qt6-for-zephyr-follow.timer
+#   ./install.sh http://server:2743 /path/to/qtbase-for-zephyr
 #
 # Result: journalctl --user -u qt6-for-zephyr-follow (the report is printed
 # at the end; a failed run is a failed unit).
