@@ -1,5 +1,5 @@
 #!/bin/bash
-# run-in-pool.sh <dev|version> [<from>]: one run of replay.sh in a machine
+# run-in-pool.sh <dev|X.Y|X.Y.Z> [<from>]: one run of replay.sh in a machine
 # of the orion pool.
 #
 # Borrows a machine of the pool qt6-for-zephyr, clones this repository there
@@ -9,7 +9,8 @@
 # The pushes go out from the machine with the caller's SSH key, through a
 # forwarded agent that lives only for this run: the key itself never leaves
 # the host. The key must be allowed to push to the port's repositories.
-# A release makes new tags; dev replaces our dev (see replay.sh).
+# A release makes new tags; dev and X.Y replace our branch of that name
+# (see replay.sh).
 #
 # Environment:
 #   ORION_URL   the orion server (required by the orion command line)
@@ -21,9 +22,9 @@
 
 set -u
 POOL=qt6-for-zephyr
-VERSION="${1:?usage: run-in-pool.sh <dev|version> [<from>]   (for example: dev, or 6.12.2)}"
+VERSION="${1:?usage: run-in-pool.sh <dev|X.Y|X.Y.Z> [<from>]   (for example: dev, 6.12 or 6.12.2)}"
 FROM="${2:-}"
-case "${VERSION#dev}$FROM" in *[!0-9.]*) echo "run-in-pool: give dev or a version X.Y.Z" >&2; exit 2 ;; esac
+case "${VERSION#dev}$FROM" in *[!0-9.]*) echo "run-in-pool: give dev, a branch X.Y or a release X.Y.Z" >&2; exit 2 ;; esac
 : "${ORION_URL:?set ORION_URL to the orion server}"
 command -v orion > /dev/null || { echo "run-in-pool: the orion command is not on PATH" >&2; exit 2; }
 

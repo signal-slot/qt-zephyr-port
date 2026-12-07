@@ -20,10 +20,11 @@ git submodule update --init --depth 1 qtbase qtdeclarative qtshadertools qtsvg
 
 Add the other modules you need (`qtquick3d`, ...) to the last command.
 
-The branches are for people who change the port. Work lands on the branch
-with the name of the newest release (`6.12.1`): that release plus the port,
-and what was fixed since its tag; the next tag takes it. `dev` is Qt's
-`dev` plus the same port commits, kept to be ready for the next Qt.
+The branches are for people who change the port. Work lands on `6.12`:
+Qt's branch `6.12` plus the port commits, as in Qt, where the work for
+6.12.0, 6.12.1, ... is done on `6.12`. The next tag takes what was fixed
+there. `dev` is Qt's `dev` plus the same port commits, kept to be ready for
+the next Qt.
 
 ## What is here
 

@@ -25,10 +25,19 @@ def rule(path, ours, theirs):
                 return 'qt_internal_extend_target(Core\n    CONDITION (UNIX AND NOT APPLE AND NOT WASM AND NOT ANDROID) OR ' + Z + '\n'
             if o == 'qt_internal_extend_target(Core\n    CONDITION\n        UNIX AND NOT (APPLE OR WASM OR ANDROID)' or o == '    CONDITION\n        UNIX AND NOT (APPLE OR WASM OR ANDROID)':
                 return ours.rstrip('\n').replace('UNIX AND NOT (APPLE OR WASM OR ANDROID)', '(UNIX AND NOT (APPLE OR WASM OR ANDROID)) OR ' + Z) + '\n'
-        # qcollator_posix.cpp: upstream writes the exclusions as one list (and adds to it on dev)
+        # qcollator_posix.cpp: upstream writes the exclusions as one list (and adds to it on dev).
+        # The port commit has the form of v6.12.1 or, since upstream's 6.12 changed it, the list form.
         m = re.search(r'UNIX AND NOT \((QT_FEATURE_icu OR [A-Z ]+)\)$', o)
-        if 'NOT MACOS AND NOT QT_FEATURE_icu' in t and m:
+        if ('NOT MACOS AND NOT QT_FEATURE_icu' in t or '(UNIX OR ' + Z + ') AND NOT (QT_FEATURE_icu OR' in t) and m:
             return ours.rstrip('\n')[:m.start()] + '(UNIX OR ' + Z + ') AND NOT (' + m.group(1) + ')\n'
+        # Back onto a release from before upstream's 6.12 wrote these two conditions as lists
+        # (v6.12.1 and older): the one-line forms those releases' port commits have.
+        if o == 'qt_internal_extend_target(Core CONDITION UNIX AND NOT APPLE AND NOT WASM AND NOT ANDROID' \
+                and '(UNIX AND NOT (APPLE OR WASM OR ANDROID)) OR ' + Z in t:
+            return 'qt_internal_extend_target(Core\n    CONDITION (UNIX AND NOT APPLE AND NOT WASM AND NOT ANDROID) OR ' + Z + '\n'
+        if o == 'qt_internal_extend_target(Core CONDITION UNIX AND NOT MACOS AND NOT QT_FEATURE_icu' \
+                and '(UNIX OR ' + Z + ') AND NOT (QT_FEATURE_icu OR MACOS)' in t:
+            return 'qt_internal_extend_target(Core CONDITION (UNIX OR ' + Z + ') AND NOT MACOS AND NOT QT_FEATURE_icu\n'
         if 'qhitrace' in o and 'qeventdispatcher_zephyr.cpp' in t and 'qzephyr_libc_stubs.cpp' in t:
             return ours + ')\n\n' + theirs   # both blocks; the common ")" after the conflict closes the second
     return None

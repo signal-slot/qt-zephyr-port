@@ -1,26 +1,35 @@
 #!/bin/bash
-# replay.sh <dev|version> [<from>]: put the port commits on upstream.
+# replay.sh <dev|X.Y|X.Y.Z> [<from>]: put the port commits on upstream.
 #
-# qt6-for-zephyr and its module forks have one branch and a tag per release:
+# qt6-for-zephyr and its module forks have:
 #
-#   dev       upstream's dev plus the port commits. Work lands here.
-#   v6.12.1   upstream's tag v6.12.1 plus the port commits. People who use
-#             the port take a tag, so a tag never moves and this script
-#             never replaces one.
+#   6.12      the work branch: upstream's branch 6.12 plus the port commits,
+#             as in Qt, where the work for 6.12.0, 6.12.1, ... is done on
+#             6.12. Work lands here.
+#   v6.12.1   a release: a tag with upstream's own name, upstream's tag plus
+#             the port commits. People who use the port take a tag, so a
+#             tag never moves and this script never replaces one. What lands
+#             on the work branch after a tag reaches users with the next tag.
+#   dev       upstream's dev plus the port commits, to be ready for the
+#             next Qt. No work lands there; this script makes it.
 #
-# replay.sh dev        upstream's dev has moved on: put dev's port commits on
-#                      its head and replace our dev (only if our dev is still
-#                      the commit that was read).
-# replay.sh 6.12.2     upstream tagged a release: take the port commits of
-#                      our newest tag below it (v6.12.1), add what dev has
-#                      gained since, put them on upstream's tag v6.12.2 and
-#                      create our tag v6.12.2. dev is not touched.
+# The port commits are read from the work branch: what it has on top of
+# upstream's branch of the same name.
 #
-# A release is not made from dev's commits alone: upstream's dev and a
-# release differ around the lines the port touches, so a port commit that
-# fits dev does not apply to a release, while the one of the release before
-# does. What dev gained is found by subject: a port commit of dev whose
-# subject no port commit of that tag has.
+# replay.sh 6.12.2     upstream tagged a release: put the port commits of
+#                      our 6.12 on upstream's tag v6.12.2 and create our
+#                      tag v6.12.2. No branch changes.
+#                      Run "replay.sh 6.12" first if upstream's 6.12 moved
+#                      much: a change of the port that upstream has taken
+#                      over is dropped from the port commits, so a release
+#                      older than the work branch's upstream head can lack
+#                      it.
+# replay.sh 6.12       upstream's 6.12 moved: put the port commits of our
+#                      6.12 on its head and replace our 6.12 (only if it is
+#                      still the commit this run saw).
+# replay.sh dev        put the port commits of the newest work branch on the
+#                      head of upstream's dev and replace our dev (same
+#                      condition).
 #
 # Steps:
 #   1. Forks (qtbase, qtdeclarative, qtquick3d, qtshadertools): the port
@@ -31,11 +40,12 @@
 #      what they should).
 #   4. Push (PUSH=1), the forks first.
 #
-# With <from>, the port commits are those of our tag v<from> and nothing
-# else. That is for the first dev (replay.sh dev 6.12.1) and for trying the
-# script: with a <version> that has a tag already, the script pushes nothing
-# and only says, per fork, whether those port commits on upstream's
-# v<version> give the same files as our tag has.
+# With <from> (a release, X.Y.Z), the port commits are those of our tag
+# v<from>. That makes a work branch that does not exist yet
+# (replay.sh 6.12 6.12.1), and it is for trying the script: with a release
+# that has a tag already, the script pushes nothing and only says, per fork,
+# whether those port commits on upstream's tag give the same files as our
+# tag has.
 #
 # A replay that stops at a conflict, or a failed check, pushes nothing and
 # the script exits 1. Known conflicts are resolved by resolve.py; an unknown
@@ -60,16 +70,22 @@ set -u
 HERE="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
 LAYER="$(cd "$HERE/../.." && pwd)"
 : "${Q6Z_WORK:?set Q6Z_WORK to a work directory}"
-is_release() { case "$1" in [0-9]*.[0-9]*.[0-9]*) return 0 ;; esac; return 1; }
-T="${1:?usage: replay.sh <dev|version> [<from>]   (for example: dev, or 6.12.2)}"
+is_release() { [[ "$1" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; }
+is_series()  { [[ "$1" =~ ^[0-9]+\.[0-9]+$ ]]; }
+T="${1:?usage: replay.sh <dev|X.Y|X.Y.Z> [<from>]   (for example: dev, 6.12 or 6.12.2)}"
 FROM="${2:-}"
-# SRC_TAG: the release whose tag of ours the port commits are read from; empty: dev.
-# DEV_EXTRA: 1: add the port commits dev has and that tag has not.
-SRC_TAG="$FROM"; DEV_EXTRA=0
-[ "$T" = dev ] || is_release "$T" || { echo "replay: $T is neither dev nor a release version (X.Y.Z)" >&2; exit 2; }
-# What the port commits are put on, and its name in messages.
-if [ "$T" = dev ]; then UP_REF=refs/upstream/dev; UP_SHORT=dev; else UP_REF="refs/upstream/v$T"; UP_SHORT="v$T"; fi
+# KIND: what is made. branch: our dev or our work branch, replaced.
+# release: a new tag.
+if [ "$T" = dev ] || is_series "$T"; then KIND=branch
+elif is_release "$T"; then KIND=release
+else echo "replay: $T is not dev, a branch X.Y or a release X.Y.Z" >&2; exit 2; fi
+# What the port commits are put on (UP_REF, fetched from UP_FETCH), and its
+# name in messages.
+if [ $KIND = release ]; then UP_REF="refs/upstream/v$T"; UP_SHORT="v$T"; UP_FETCH="refs/tags/v$T"
+else UP_REF="refs/upstream/$T"; UP_SHORT="$T"; UP_FETCH="refs/heads/$T"; fi
 UP_NAME="upstream's $UP_SHORT"
+# The branch the forks' entries in .gitmodules name.
+case "$T" in dev) MOD_BRANCH=dev ;; *.*.*) MOD_BRANCH="${T%.*}" ;; *) MOD_BRANCH="$T" ;; esac
 W="$Q6Z_WORK/replay"
 FORKS="qtbase qtdeclarative qtquick3d qtshadertools"
 # The modules the check builds from the forks (Qt Quick 3D is not in it).
@@ -102,75 +118,32 @@ clone() { # <dir> <origin name> <upstream name>
         git -C "$d" config remote.upstream.partialclonefilter blob:none
     fi
     git -C "$d" fetch -q --prune --filter=blob:none origin || return 1
-    local refs="+refs/heads/dev:refs/upstream/dev"
-    [ "$T" = dev ] || refs="$refs +refs/tags/v$T:refs/upstream/v$T"
-    [ -z "$SRC_TAG" ] || refs="$refs +refs/tags/v$SRC_TAG:refs/upstream/v$SRC_TAG"
+    local refs="+$UP_FETCH:$UP_REF"
+    [ "$BASE_REF" = "$UP_REF" ] || refs="$refs +$BASE_FETCH:$BASE_REF"
     # shellcheck disable=SC2086
     git -C "$d" fetch -q --filter=blob:none upstream $refs
-}
-
-# The commit of upstream's dev our dev is built on; what dev has after it are
-# its port commits. Prints the commit, or the reason and returns 1.
-dev_base() { # <clone>
-    local d="$1" base n
-    base="$(git -C "$d" merge-base refs/remotes/origin/dev refs/upstream/dev)" || { echo "dev has no common history with upstream's dev"; return 1; }
-    # A dev that is not on upstream's dev shares only an old commit with it,
-    # and everything after that would be taken for the port.
-    n="$(git -C "$d" rev-list --count --no-merges "$base..refs/remotes/origin/dev")"
-    [ "$n" -le 200 ] || { echo "dev is not on upstream's dev ($n commits after the last shared one)"; return 1; }
-    echo "$base"
-}
-# keyed <clone> <commit>...: one "commit<TAB>key" line per commit. The key
-# tells that two commits on different upstreams are the same change: the
-# subject, and which occurrence of that subject it is in the list. A patch id
-# would not do: it changes when a conflict was resolved.
-keyed() {
-    local d="$1" c s; shift
-    declare -A count=()
-    for c in "$@"; do
-        s="$(git -C "$d" log -1 --format=%s "$c")"
-        count[$s]=$(( ${count[$s]:-0} + 1 ))
-        printf '%s\t%s#%s\n' "$c" "$s" "${count[$s]}"
-    done
 }
 
 # ---- step 1: one fork -------------------------------------------------------
 # Leaves the result as the local branch new/<version>.
 replay() { # <module>
-    local m="$1" d="$W/$1.git" up base src port extra="" c wt n=0 fixed=0 dropped=0 how
+    local m="$1" d="$W/$1.git" up base src port c wt n=0 fixed=0 dropped=0 how
     up="$(git -C "$d" rev-parse -q --verify "$UP_REF^{commit}")" || { FAILED[$m]="no $UP_NAME"; return; }
     src="$(git -C "$d" rev-parse -q --verify "$SRC_REF^{commit}")" || { FAILED[$m]="the fork has no $SRC_NAME"; return; }
-    if [ -n "$SRC_TAG" ]; then
-        base="$(git -C "$d" rev-parse -q --verify "refs/upstream/v$SRC_TAG^{commit}")" || { FAILED[$m]="upstream has no tag v$SRC_TAG"; return; }
-        [ "$(git -C "$d" merge-base "$src" "$base")" = "$base" ] || { FAILED[$m]="$SRC_NAME is not on upstream's v$SRC_TAG"; return; }
-    else
-        base="$(dev_base "$d")" || { FAILED[$m]="$base"; return; }
-    fi
+    # The upstream commit the source stands on: the port commits are what
+    # the source has on top of it.
+    base="$(git -C "$d" merge-base "$src" "$BASE_REF")" || { FAILED[$m]="$SRC_NAME is not on $BASE_NAME"; return; }
     SRC[$m]="$src"
     port="$(git -C "$d" rev-list --reverse --no-merges --topo-order "$base..$src")"
-    if [ $DEV_EXTRA -eq 1 ]; then
-        local db k; declare -A have=()
-        db="$(dev_base "$d")" || { FAILED[$m]="$db"; return; }
-        # shellcheck disable=SC2086
-        while IFS=$'\t' read -r c k; do have[$k]=1; done < <(keyed "$d" $port)
-        # shellcheck disable=SC2046
-        while IFS=$'\t' read -r c k; do [ -n "${have[$k]:-}" ] || extra="$extra $c"; done \
-            < <(keyed "$d" $(git -C "$d" rev-list --reverse --no-merges --topo-order "$db..refs/remotes/origin/dev"))
-    fi
-    [ "$T" != dev ] && git -C "$d" rev-parse -q --verify "refs/ours/v$T" > /dev/null && EXISTS[$m]=1
-    if [ "$T" = dev ] && [ "$base" = "$up" ]; then
-        # Our dev is on upstream's head already.
-        git -C "$d" branch -q -D "new/$T" 2> /dev/null; git -C "$d" branch -q "new/$T" "$src"
-        MADE[$m]=1; return
-    fi
+    [ $KIND = release ] && git -C "$d" rev-parse -q --verify "refs/ours/v$T" > /dev/null && EXISTS[$m]=1
     # What an earlier run left: its work tree holds the branch new/<version>.
     wt="$W/wt-$m"
     git -C "$d" worktree remove --force "$wt" 2> /dev/null; rm -rf "$wt"
     git -C "$d" worktree prune
     git -C "$d" branch -q -D "new/$T" 2> /dev/null
 
-    git -C "$d" worktree add -q -b "new/$T" "$wt" "$up" || { FAILED[$m]="cannot check out v$T"; return; }
-    for c in $port $extra; do
+    git -C "$d" worktree add -q -b "new/$T" "$wt" "$up" || { FAILED[$m]="cannot check out $UP_NAME"; return; }
+    for c in $port; do
         how=clean
         if ! git -C "$wt" cherry-pick -n --allow-empty "$c" > /dev/null 2>&1; then
             if (cd "$wt" && python3 "$HERE/resolve.py"); then how=fixed
@@ -187,8 +160,15 @@ replay() { # <module>
         git -C "$wt" cherry-pick --quit 2> /dev/null
         n=$((n + 1)); [ $how = fixed ] && fixed=$((fixed + 1))
     done
+    # A branch, and neither upstream nor the port moved: keep our commits.
+    if [ $KIND = branch ] && git -C "$d" rev-parse -q --verify "refs/remotes/origin/$T" > /dev/null \
+        && [ "$(git -C "$d" rev-parse "new/$T^{tree}")" = "$(git -C "$d" rev-parse "refs/remotes/origin/$T^{tree}")" ] \
+        && [ "$(git -C "$d" merge-base "refs/remotes/origin/$T" "$up")" = "$up" ]; then
+        git -C "$d" worktree remove --force "$wt"; git -C "$d" branch -q -f "new/$T" "refs/remotes/origin/$T"
+        MADE[$m]=1; report "$m $T: unchanged"; return
+    fi
     MADE[$m]=1
-    report "$m $T: $n port commits of $SRC_NAME on $UP_NAME $(git -C "$d" rev-parse --short=10 "$up") ($(echo $extra | wc -w) of them new from dev, $fixed with a known conflict resolved, $dropped empty and dropped)"
+    report "$m $T: $n port commits of $SRC_NAME on $UP_NAME $(git -C "$d" rev-parse --short=10 "$up") ($fixed with a known conflict resolved, $dropped empty and dropped)"
     if [ -n "${EXISTS[$m]:-}" ]; then
         if [ "$(git -C "$d" rev-parse "new/$T^{tree}")" = "$(git -C "$d" rev-parse "refs/ours/v$T^{tree}")" ]; then
             report "$m $T: our tag v$T exists and has the same files"
@@ -202,8 +182,8 @@ replay() { # <module>
 super() {
     local t="$T" d="$W/super.git" id=super up wt m sha msg
     up="$(git -C "$d" rev-parse -q --verify "$UP_REF^{commit}")" || { FAILED[$id]="upstream qt5 has no $UP_SHORT"; return; }
-    [ "$T" != dev ] && git -C "$d" rev-parse -q --verify "refs/ours/v$T" > /dev/null && EXISTS[$id]=1
-        for m in $FORKS; do
+    [ $KIND = release ] && git -C "$d" rev-parse -q --verify "refs/ours/v$T" > /dev/null && EXISTS[$id]=1
+    for m in $FORKS; do
         [ -z "${FAILED[$m]:-}" ] || { FAILED[$id]="$m was not replayed"; return; }
     done
     wt="$W/wt-super"
@@ -215,7 +195,7 @@ super() {
     # of the other modules made absolute (they would resolve against this
     # fork's GitHub organization).
     # shellcheck disable=SC2086
-    python3 - "$wt/.gitmodules" dev $FORKS <<'PY'
+    python3 - "$wt/.gitmodules" "$MOD_BRANCH" $FORKS <<'PY'
 import re, sys
 path, branch, forks = sys.argv[1], sys.argv[2], sys.argv[3:]
 out = []; name = None
@@ -250,11 +230,11 @@ github.com/$ORG/qt-zephyr-port.
 $m: $(git -C "$W/$m.git" rev-parse --short=10 "new/$t") ($(git -C "$W/$m.git" rev-list --count "$UP_REF..new/$t") commits on $UP_NAME)"
     done
     git -C "$wt" add .gitmodules && git -C "$wt" commit -q -m "$msg" || { FAILED[$id]="cannot commit the submodule change"; return; }
-    # dev, and nothing moved: keep our commit instead of an equal new one.
-    if [ "$T" = dev ] && [ "$(git -C "$d" rev-parse "new/$t^{tree}" "new/$t^")" = "$(git -C "$d" rev-parse "refs/remotes/origin/dev^{tree}" "refs/remotes/origin/dev^" 2> /dev/null)" ]; then
-        git -C "$d" worktree remove --force "$wt"; git -C "$d" branch -q -f "new/$t" refs/remotes/origin/dev
-        git -C "$d" worktree add -q "$wt" "new/$t" || { FAILED[$id]="cannot check out dev"; return; }
-        MADE[$id]=1; report "super dev: unchanged"; return
+    # A branch, and nothing moved: keep our commit instead of an equal new one.
+    if [ $KIND = branch ] && [ "$(git -C "$d" rev-parse "new/$t^{tree}" "new/$t^")" = "$(git -C "$d" rev-parse "refs/remotes/origin/$t^{tree}" "refs/remotes/origin/$t^" 2> /dev/null)" ]; then
+        git -C "$d" worktree remove --force "$wt"; git -C "$d" branch -q -f "new/$t" "refs/remotes/origin/$t"
+        git -C "$d" worktree add -q "$wt" "new/$t" || { FAILED[$id]="cannot check out $t"; return; }
+        MADE[$id]=1; report "super $t: unchanged"; return
     fi
     MADE[$id]=1
     report "super $T: upstream qt5 $UP_SHORT $(git -C "$d" rev-parse --short=10 "$up") plus the submodule commit"
@@ -274,7 +254,7 @@ check() {
             || { FAILED[super]="check: cannot check out $m (log: $W/check.log)"; return; }
     done
     if ! qt-host-path "$wt" > /dev/null 2>&1; then
-        local ref="v$t"; [ "$t" != dev ] || ref=dev
+        local ref="$t"; [ $KIND = branch ] || ref="v$t"
         say "no host Qt of this version here, building one from upstream $ref"
         qt-host-build "$ref" >> "$W/check.log" 2>&1 \
             || { FAILED[super]="check: host Qt for $ref did not build (log: $W/check.log)"; return; }
@@ -291,22 +271,24 @@ check() {
 # ---- step 4: push one repository -------------------------------------------------
 # A blobless clone lacks the blobs of the upstream commits it never checked
 # out; the fork needs every object, so fetch them first.
-# A release: the tag is created, and refused if it exists (a tag never moves).
-# dev: replaced only if it is still the commit the port commits were read from.
+# A branch is replaced only if it is still the commit this run saw (or is
+# created, if it was not there). A release creates the tag and is refused if
+# the tag exists: a tag never moves.
 push() { # <repo dir name>
-    local r="$1" d="$W/$1.git" miss
+    local r="$1" d="$W/$1.git" miss old was
     miss="$W/$r.missing"
     git -C "$d" rev-list --objects --missing=print "new/$T" --not --remotes=origin | sed -n 's/^?//p' > "$miss"
     if [ -s "$miss" ]; then
         git -C "$d" -c fetch.negotiationAlgorithm=noop fetch -q upstream --no-tags --no-write-fetch-head \
             --recurse-submodules=no --filter=blob:none --stdin < "$miss" || { FAILED[$r]="push: cannot fetch upstream objects"; return; }
     fi
-    if [ "$T" = dev ]; then
-        local old; old="$(git -C "$d" rev-parse refs/remotes/origin/dev)"
-        if [ "$old" = "$(git -C "$d" rev-parse "new/$T")" ]; then report "$r dev: unchanged"; return; fi
-        git -C "$d" push -q --force-with-lease="refs/heads/dev:$old" origin "new/$T:refs/heads/dev" 2> "$W/push.err" \
+    if [ $KIND = branch ]; then
+        old="$(git -C "$d" rev-parse -q --verify "refs/remotes/origin/$T")"
+        if [ "$old" = "$(git -C "$d" rev-parse "new/$T")" ]; then return; fi
+        git -C "$d" push -q --force-with-lease="refs/heads/$T:$old" origin "new/$T:refs/heads/$T" 2> "$W/push.err" \
             || { FAILED[$r]="push refused: $(tail -1 "$W/push.err" | cut -c1-160)"; return; }
-        report "pushed $r: dev at $(git -C "$d" rev-parse --short=10 "new/$T") (was $(git -C "$d" rev-parse --short=10 "$old"))"
+        was="not there"; [ -z "$old" ] || was="$(git -C "$d" rev-parse --short=10 "$old")"
+        report "pushed $r: $T at $(git -C "$d" rev-parse --short=10 "new/$T") (was $was)"
     else
         git -C "$d" tag -f -a -m "Qt $T with Zephyr support: upstream v$T plus the port commits" "v$T" "new/$T" > /dev/null \
             || { FAILED[$r]="push: cannot make the tag"; return; }
@@ -318,19 +300,28 @@ push() { # <repo dir name>
 
 # ---- main ----------------------------------------------------------------------
 [ -z "$FROM" ] || is_release "$FROM" || { echo "replay: $FROM is not a release version (X.Y.Z)" >&2; exit 2; }
-if [ "$T" != dev ]; then
-    [ -n "$(git ls-remote --tags https://github.com/qt/qt5.git "refs/tags/v$T")" ] \
-        || { echo "replay: upstream Qt has no tag v$T (yet)" >&2; exit 2; }
-    if [ -z "$FROM" ]; then
-        SRC_TAG="$( { git ls-remote --tags "$ORIGIN_BASE/qt6-for-zephyr.git" \
-            | sed -n 's#.*refs/tags/v\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)$#\1#p'; echo "$T"; } \
-            | sort -V -u | awk -v t="$T" '$0 == t { print prev; exit } { prev = $0 }')"
-        [ -n "$SRC_TAG" ] || { echo "replay: qt6-for-zephyr has no release tag below v$T; name one: replay.sh $T <from>" >&2; exit 2; }
-        DEV_EXTRA=1
-    fi
+if [ -z "$(git ls-remote https://github.com/qt/qt5.git "$UP_FETCH")" ]; then
+    echo "replay: upstream Qt has no $UP_SHORT (yet)" >&2; exit 2
 fi
-if [ -n "$SRC_TAG" ]; then SRC_REF="refs/ours/v$SRC_TAG"; SRC_NAME="our tag v$SRC_TAG"; else SRC_REF="refs/remotes/origin/dev"; SRC_NAME="dev"; fi
-[ $DEV_EXTRA -eq 0 ] || SRC_NAME="$SRC_NAME and what dev gained"
+# Where the port commits are read from (SRC_REF), and the upstream ref it
+# stands on (BASE_REF, fetched from BASE_FETCH).
+if [ -n "$FROM" ]; then
+    SRC_REF="refs/ours/v$FROM"; SRC_NAME="our tag v$FROM"
+    BASE_REF="refs/upstream/v$FROM"; BASE_FETCH="refs/tags/v$FROM"; BASE_NAME="upstream's v$FROM"
+else
+    series="$(git ls-remote --heads "$ORIGIN_BASE/qt6-for-zephyr.git" \
+        | sed -n 's#.*refs/heads/\([0-9][0-9]*\.[0-9][0-9]*\)$#\1#p' | sort -V)"
+    case "$T" in
+        dev)   SRC_SERIES="$(echo "$series" | tail -1)" ;;      # the newest work branch
+        *.*.*) SRC_SERIES="${T%.*}" ;;                           # a release comes from its own branch
+        *)     SRC_SERIES="$T" ;;
+    esac
+    if [ -z "$SRC_SERIES" ] || ! echo "$series" | grep -qx "$SRC_SERIES"; then
+        echo "replay: qt6-for-zephyr has no work branch ${SRC_SERIES:-X.Y}. To make one from a release's tag: replay.sh X.Y <from>" >&2; exit 2
+    fi
+    SRC_REF="refs/remotes/origin/$SRC_SERIES"; SRC_NAME="the work branch $SRC_SERIES"
+    BASE_REF="refs/upstream/$SRC_SERIES"; BASE_FETCH="refs/heads/$SRC_SERIES"; BASE_NAME="upstream's $SRC_SERIES"
+fi
 report "$T: the port commits of $SRC_NAME on $UP_NAME"
 
 for m in $FORKS; do clone "$m" "$m-for-zephyr" "$m" || { echo "replay: FAIL: cannot fetch $m" >&2; exit 1; }; done
