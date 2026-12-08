@@ -1,0 +1,222 @@
+From 7ed54678d6253c14d0cf1f6300ccc9462e61737a Mon Sep 17 00:00:00 2001
+From: Christopher Friedt <chris@friedt.co>
+Date: Mon, 19 Feb 2024 06:32:23 -0500
+Subject: [PATCH 3/3] libstdc++-v3: --enable-libstdcxx-time=c11
+ (zephyrproject-rtos/gcc#27, ported to 14.3.0)
+
+
+Taken from zephyrproject-rtos/gcc#27 (merged into zephyr-gcc-12.2.0,
+reverted in #30) and ported to zephyr-gcc-14.3.0 by Tasuku Suzuki.
+---
+ libstdc++-v3/acinclude.m4                     | 19 ++++++++++-
+ libstdc++-v3/config.h.in                      |  3 ++
+ libstdc++-v3/configure                        | 33 ++++++++++++++++++-
+ libstdc++-v3/include/bits/this_thread_sleep.h | 13 +++++++-
+ libstdc++-v3/src/c++11/thread.cc              |  7 ++++
+ 5 files changed, 72 insertions(+), 3 deletions(-)
+
+diff --git a/libstdc++-v3/acinclude.m4 b/libstdc++-v3/acinclude.m4
+index 339ea0108..853185e11 100644
+--- a/libstdc++-v3/acinclude.m4
++++ b/libstdc++-v3/acinclude.m4
+@@ -1734,6 +1734,8 @@ dnl        not always desirable because, in glibc 2.16 and earlier, for
+ dnl        example, in turn it triggers the linking of libpthread too,
+ dnl        which activates locking,
+ dnl        a large overhead for single-thread programs.
++dnl --enable-libstdcxx-time=c11
++dnl        checks for the availability of <threads.h> and thrd_sleep in libc.
+ dnl --enable-libstdcxx-time=no
+ dnl --disable-libstdcxx-time
+ dnl        disables the checks completely
+@@ -1747,7 +1749,7 @@ AC_DEFUN([GLIBCXX_ENABLE_LIBSTDCXX_TIME], [
+ 
+   GLIBCXX_ENABLE(libstdcxx-time,auto,[[[=KIND]]],
+     [use KIND for check type],
+-    [permit yes|no|rt])
++    [permit yes|no|rt|c11])
+ 
+   AC_LANG_SAVE
+   AC_LANG_CPLUSPLUS
+@@ -1759,6 +1761,9 @@ AC_DEFUN([GLIBCXX_ENABLE_LIBSTDCXX_TIME], [
+   ac_has_clock_realtime=no
+   ac_has_nanosleep=no
+   ac_has_sched_yield=no
++  ac_has_thrd_sleep=no
++
++  AC_CHECK_HEADERS(threads.h, ac_has_threads_h=yes, ac_has_threads_h=no)
+ 
+   if test x"$enable_libstdcxx_time" = x"auto"; then
+ 
+@@ -1814,11 +1819,20 @@ AC_DEFUN([GLIBCXX_ENABLE_LIBSTDCXX_TIME], [
+         ac_has_sched_yield=yes
+     esac
+ 
++  elif test x"$enable_libstdcxx_time" = x"c11"; then
++    
++    # workaround for the error below until ac_cv_func_thrd_sleep is available when cross-compiling
++    # checking for library containing thrd_sleep...
++    # configure: error: Link tests are not allowed after GCC_NO_EXECUTABLES.
++    ac_has_thrd_sleep=yes
++
+   elif test x"$enable_libstdcxx_time" != x"no"; then
+ 
+     if test x"$enable_libstdcxx_time" = x"rt"; then
+       AC_SEARCH_LIBS(clock_gettime, [rt])
+       AC_SEARCH_LIBS(nanosleep, [rt])
++    elif test x"$enable_libstdcxx_time" = x"c11"; then
++      AC_CHECK_FUNC(thrd_sleep)
+     else
+       AC_CHECK_FUNC(clock_gettime)
+       AC_CHECK_FUNC(nanosleep)
+@@ -1955,6 +1969,9 @@ AC_DEFUN([GLIBCXX_ENABLE_LIBSTDCXX_TIME], [
+   if test x"$ac_has_nanosleep" = x"yes"; then
+     AC_DEFINE(_GLIBCXX_USE_NANOSLEEP, 1,
+       [ Defined if nanosleep is available. ])
++  elif test x"$ac_has_thrd_sleep" = x"yes"; then
++    AC_DEFINE(_GLIBCXX_USE_THRD_SLEEP, 1,
++      [ Defined if thrd_sleep is available. ])
+   elif test x"$ac_has_win32_sleep" = x"yes"; then
+     AC_DEFINE(_GLIBCXX_USE_WIN32_SLEEP, 1,
+       [Defined if Sleep exists.])
+diff --git a/libstdc++-v3/config.h.in b/libstdc++-v3/config.h.in
+index eb721e616..7135ddcf3 100644
+--- a/libstdc++-v3/config.h.in
++++ b/libstdc++-v3/config.h.in
+@@ -844,6 +844,9 @@
+ /* Defined if nanosleep is available. */
+ #undef _GLIBCXX_USE_NANOSLEEP
+ 
++/* Defined if thrd_sleep is available. */
++#undef _GLIBCXX_USE_THRD_SLEEP
++
+ /* Define if NLS translations are to be used. */
+ #undef _GLIBCXX_USE_NLS
+ 
+diff --git a/libstdc++-v3/configure b/libstdc++-v3/configure
+index 2c39bca5b..594730b9a 100755
+--- a/libstdc++-v3/configure
++++ b/libstdc++-v3/configure
+@@ -21294,7 +21294,7 @@ ac_compiler_gnu=$ac_cv_c_compiler_gnu
+ if test "${enable_libstdcxx_time+set}" = set; then :
+   enableval=$enable_libstdcxx_time;
+       case "$enableval" in
+-       yes|no|rt) ;;
++       yes|no|rt|c11) ;;
+        *) as_fn_error $? "Unknown argument to enable/disable libstdcxx-time" "$LINENO" 5 ;;
+ 	  	        esac
+ 
+@@ -21319,6 +21319,21 @@ ac_compiler_gnu=$ac_cv_cxx_compiler_gnu
+   ac_has_clock_realtime=no
+   ac_has_nanosleep=no
+   ac_has_sched_yield=no
++  ac_has_thrd_sleep=no
++
++    for ac_header in threads.h
++do :
++  ac_fn_cxx_check_header_mongrel "$LINENO" "threads.h" "ac_cv_header_threads_h" "$ac_includes_default"
++if test "x$ac_cv_header_threads_h" = xyes; then :
++  cat >>confdefs.h <<_ACEOF
++#define HAVE_THREADS_H 1
++_ACEOF
++  ac_has_threads_h=yes
++else
++  ac_has_threads_h=no
++fi
++
++done
+ 
+   if test x"$enable_libstdcxx_time" = x"auto"; then
+ 
+@@ -21432,6 +21447,13 @@ fi
+         ac_has_sched_yield=yes
+     esac
+ 
++  elif test x"$enable_libstdcxx_time" = x"c11"; then
++
++    # workaround for the error below until ac_cv_func_thrd_sleep is available when cross-compiling
++    # checking for library containing thrd_sleep...
++    # configure: error: Link tests are not allowed after GCC_NO_EXECUTABLES.
++    ac_has_thrd_sleep=yes
++
+   elif test x"$enable_libstdcxx_time" != x"no"; then
+ 
+     if test x"$enable_libstdcxx_time" = x"rt"; then
+@@ -21553,6 +21575,11 @@ if test "$ac_res" != no; then :
+ 
+ fi
+ 
++    elif test x"$enable_libstdcxx_time" = x"c11"; then
++      ac_fn_cxx_check_func "$LINENO" "thrd_sleep" "ac_cv_func_thrd_sleep"
++if test "x$ac_cv_func_thrd_sleep" = xyes; then :
++
++fi
+     else
+       ac_fn_cxx_check_func "$LINENO" "clock_gettime" "ac_cv_func_clock_gettime"
+ if test "x$ac_cv_func_clock_gettime" = xyes; then :
+@@ -21863,6 +21890,10 @@ $as_echo "#define _GLIBCXX_USE_SCHED_YIELD 1" >>confdefs.h
+ 
+ $as_echo "#define _GLIBCXX_USE_NANOSLEEP 1" >>confdefs.h
+ 
++  elif test x"$ac_has_thrd_sleep" = x"yes"; then
++
++$as_echo "#define _GLIBCXX_USE_THRD_SLEEP 1" >>confdefs.h
++
+   elif test x"$ac_has_win32_sleep" = x"yes"; then
+ 
+ $as_echo "#define _GLIBCXX_USE_WIN32_SLEEP 1" >>confdefs.h
+diff --git a/libstdc++-v3/include/bits/this_thread_sleep.h b/libstdc++-v3/include/bits/this_thread_sleep.h
+index b7ddd1bea..53f5cee82 100644
+--- a/libstdc++-v3/include/bits/this_thread_sleep.h
++++ b/libstdc++-v3/include/bits/this_thread_sleep.h
+@@ -40,6 +40,10 @@
+ # include <time.h>  // nanosleep
+ #endif
+ 
++#ifdef _GLIBCXX_USE_THRD_SLEEP
++#include <threads.h>
++#endif
++
+ namespace std _GLIBCXX_VISIBILITY(default)
+ {
+ _GLIBCXX_BEGIN_NAMESPACE_VERSION
+@@ -57,7 +61,7 @@ _GLIBCXX_BEGIN_NAMESPACE_VERSION
+   {
+ #ifndef _GLIBCXX_NO_SLEEP
+ 
+-#ifndef _GLIBCXX_USE_NANOSLEEP
++#if !(defined(_GLIBCXX_USE_NANOSLEEP) || defined(_GLIBCXX_USE_THRD_SLEEP))
+     void
+     __sleep_for(chrono::seconds, chrono::nanoseconds);
+ #endif
+@@ -79,6 +83,13 @@ _GLIBCXX_BEGIN_NAMESPACE_VERSION
+ 	  };
+ 	while (::nanosleep(&__ts, &__ts) == -1 && errno == EINTR)
+ 	  { }
++#elif defined(_GLIBCXX_USE_THRD_SLEEP)
++	struct ::timespec __ts =
++	  {
++	    static_cast<std::time_t>(__s.count()),
++	    static_cast<long>(__ns.count())
++	  };
++  ::thrd_sleep(&__ts, &__ts);
+ #else
+ 	__sleep_for(__s, __ns);
+ #endif
+diff --git a/libstdc++-v3/src/c++11/thread.cc b/libstdc++-v3/src/c++11/thread.cc
+index e516e6f97..555388f68 100644
+--- a/libstdc++-v3/src/c++11/thread.cc
++++ b/libstdc++-v3/src/c++11/thread.cc
+@@ -242,6 +242,13 @@ namespace this_thread
+       };
+     while (::nanosleep(&__ts, &__ts) == -1 && errno == EINTR)
+       { }
++#elif defined(_GLIBCXX_HAVE_THRD_SLEEP)
++    struct ::timespec __ts =
++      {
++	static_cast<std::time_t>(__s.count()),
++	static_cast<long>(__ns.count())
++      };
++    ::thrd_sleep(&__ts, &__ts);
+ #elif defined(_GLIBCXX_HAVE_SLEEP)
+     const auto target = chrono::steady_clock::now() + __s + __ns;
+     while (true)
