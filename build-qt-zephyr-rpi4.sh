@@ -23,6 +23,12 @@
 #     from Zephyr in Stage 2 (CONFIG_QT_NETWORK=y, plus the network driver
 #     and stack settings of the application).  The default PREFIX and
 #     BUILD_DIR get a "-net" suffix (after "-gl").
+#   - WITH_THREADS=1: QThread, QMutex, QWaitCondition (FEATURE_thread=ON).
+#     The SDK's libstdc++ has no threads ("Thread model: single"); this needs
+#     a toolchain built with --enable-threads=c11 (tools/toolchain-threads/),
+#     given as ZEPHYR_SDK_INSTALL_DIR.  QThread runs on k_threads; it is
+#     compiled in Stage 2 (CONFIG_QT_THREAD=y).  The default PREFIX and
+#     BUILD_DIR get a "-threads" suffix (after "-net").
 # Stage 2 must select CONFIG_PICOLIBC=y (the SDK ships no newlib for AArch64).
 # The caveats at the top of build-qt-zephyr-am62p.sh (architecture_test, the
 # Zephyr event dispatcher) apply here too.
@@ -47,13 +53,20 @@ case "$WITH_NETWORK" in
 esac
 NET_SUFFIX=""
 [ "$WITH_NETWORK" = "1" ] && NET_SUFFIX="-net"
-PREFIX="${PREFIX:-${HOME}/qt-zephyr-rpi4${GL_SUFFIX}${NET_SUFFIX}}"
+WITH_THREADS="${WITH_THREADS:-0}"
+case "$WITH_THREADS" in
+    0|1) ;;
+    *) echo "Error: WITH_THREADS must be 0 or 1 (got '$WITH_THREADS')" >&2; exit 1 ;;
+esac
+THREADS_SUFFIX=""
+[ "$WITH_THREADS" = "1" ] && THREADS_SUFFIX="-threads"
+PREFIX="${PREFIX:-${HOME}/qt-zephyr-rpi4${GL_SUFFIX}${NET_SUFFIX}${THREADS_SUFFIX}}"
 # This repository (the Zephyr layer) and the Qt sources (a qt6-for-zephyr
 # checkout) are two checkouts: the Qt one is named by QT_SOURCE_DIR.
 HERE="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
 QT_SOURCE_DIR="${QT_SOURCE_DIR:?set QT_SOURCE_DIR to the qt6-for-zephyr checkout to build}"
 QT_SOURCE_DIR="$(cd "$QT_SOURCE_DIR" && pwd)"
-BUILD_DIR="${BUILD_DIR:-$QT_SOURCE_DIR/build-qt-zephyr-rpi4${GL_SUFFIX}${NET_SUFFIX}}"
+BUILD_DIR="${BUILD_DIR:-$QT_SOURCE_DIR/build-qt-zephyr-rpi4${GL_SUFFIX}${NET_SUFFIX}${THREADS_SUFFIX}}"
 YAKOGL_DIR="${YAKOGL_DIR:-${HOME}/org/yakogl}"
 ZEPHYR_SDK_INSTALL_DIR="${ZEPHYR_SDK_INSTALL_DIR:-${HOME}/org/zephyrproject/zephyr-sdk-1.0.1}"
 ZEPHYR_BASE="${ZEPHYR_BASE:-${HOME}/org/zephyrproject/zephyrproject/zephyr}"
@@ -76,6 +89,18 @@ fi
 [ -d "$ZEPHYR_BASE/include/zephyr" ] \
     || error "Zephyr source headers not found under $ZEPHYR_BASE/include/zephyr"
 [ -d "$QT_HOST_PATH" ] || error "QT_HOST_PATH (host Qt6 tools) not found at $QT_HOST_PATH"
+
+# WITH_THREADS=1: libstdc++ must have threads (std::mutex and friends, which
+# QtCore uses with FEATURE_thread=ON), on Zephyr's C11 threads.
+HB_MT_DEFINE="HB_NO_MT"
+if [ "$WITH_THREADS" = "1" ]; then
+    thread_model="$("$TOOLCHAIN_ROOT/bin/aarch64-zephyr-elf-gcc" -v 2>&1 | sed -n 's/^Thread model: //p')"
+    [ "$thread_model" = "c11" ] \
+        || error "WITH_THREADS=1 needs a toolchain with C11 threads (Thread model: c11); $TOOLCHAIN_ROOT has '$thread_model'. Build one with tools/toolchain-threads/build.sh and set ZEPHYR_SDK_INSTALL_DIR to its sdk/."
+    # HarfBuzz keeps its real mutexes (std::mutex): text may be shaped on
+    # any thread.
+    HB_MT_DEFINE=""
+fi
 
 NET_SHIM_DIR="$HERE/stage1-net-shim"
 NET_TOOLCHAIN_INC=""
@@ -142,7 +167,7 @@ if [ "$WITH_GL" = "1" ]; then
     )
 fi
 
-info "Configuring Qt6 cross-build for Raspberry Pi 4 (Cortex-A72), WITH_GL=$WITH_GL, WITH_NETWORK=$WITH_NETWORK..."
+info "Configuring Qt6 cross-build for Raspberry Pi 4 (Cortex-A72), WITH_GL=$WITH_GL, WITH_NETWORK=$WITH_NETWORK, WITH_THREADS=$WITH_THREADS..."
 info "  source:      $QT_SOURCE_DIR"
 info "  build:       $BUILD_DIR"
 info "  prefix:      $PREFIX"
@@ -155,6 +180,10 @@ elif [ -e "$PREFIX/yakogl-sdk/lib/libEGL.a" ]; then
     # A GL install left here: Stage 2's OpenGL check looks for that file, and
     # would pass against a prefix that has no GL-enabled Qt libraries.
     info "WARNING: $PREFIX has yakogl-sdk/ from a WITH_GL=1 run; use another PREFIX or remove it"
+fi
+if [ "$WITH_THREADS" = "1" ] && [ -e "$PREFIX/include/QtCore/qconfig.h" ] \
+        && ! grep -q '^#define QT_FEATURE_thread 1' "$PREFIX/include/QtCore/qconfig.h"; then
+    info "WARNING: $PREFIX has a Qt without threads from an earlier run; use another PREFIX or remove it"
 fi
 if [ "$WITH_NETWORK" = "0" ] && [ -e "$PREFIX/lib/libQt6Network.a" ]; then
     # A network install left here (the prefix is not cleaned): an application
@@ -230,8 +259,8 @@ add_compile_definitions(
     _DEFAULT_SOURCE=1
     # HarfBuzz: the SDK libstdc++ has no std::mutex (single-threaded
     # build), and we have no pthread.  HB_NO_MT switches its mutex impl
-    # to a no-op stub (typedef int).
-    HB_NO_MT
+    # to a no-op stub (typedef int).  Not with WITH_THREADS=1.
+    $HB_MT_DEFINE
 )
 
 # Stage 1 POSIX shim headers for the handful of headers that Qt corelib
@@ -374,7 +403,8 @@ CMAKE_OPTS=(
     -DFEATURE_system_doubleconversion=OFF
     -DFEATURE_systemsemaphore=OFF
     -DFEATURE_testlib=OFF
-    -DFEATURE_thread=OFF
+    # QThread & co.: WITH_THREADS (the toolchain is checked above).
+    -DFEATURE_thread=$([ "$WITH_THREADS" = "1" ] && echo ON || echo OFF)
     -DFEATURE_xml=OFF
     -DFEATURE_zstd=OFF
 
