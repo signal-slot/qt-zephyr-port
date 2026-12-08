@@ -32,6 +32,19 @@ if(NOT DEFINED ENV{QT_ZEPHYR_PREFIX})
 endif()
 set(QT_ZEPHYR_PREFIX "$ENV{QT_ZEPHYR_PREFIX}" CACHE PATH "Qt 6 install root")
 
+# Stage 1 was compiled with the toolchain's <stdint.h>; with Zephyr's
+# (CONFIG_ENFORCE_ZEPHYR_STDINT) the C++ names of Qt functions that take
+# int64_t or int32_t, std::chrono durations among them, differ between Qt and
+# the application. The module Kconfig turns the option off; this catches a
+# configuration that turns it back on.
+if(CONFIG_ENFORCE_ZEPHYR_STDINT)
+    message(FATAL_ERROR
+        "qt-zephyr-port: CONFIG_ENFORCE_ZEPHYR_STDINT=y gives the application "
+        "other int64_t/int32_t types than the Qt archives were built with, so "
+        "calls such as QTimer::singleShot(std::chrono::...) do not link. Remove "
+        "it from the configuration (Qt builds default to n).")
+endif()
+
 # Stage 1's Cortex-M7 build of Qt6 was compiled with -fno-short-enums
 # so QCborValue::Type and QJsonValue::Type stay 4-byte; without this
 # the Zephyr app TUs (which inherit -fshort-enums from the ARM EABI
