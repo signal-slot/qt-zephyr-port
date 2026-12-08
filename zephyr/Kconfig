@@ -23,6 +23,17 @@ menuconfig QT
 
 if QT
 
+# Stage 1 compiles Qt with the toolchain's <stdint.h>: int64_t is long on
+# AArch64, and int32_t is long on 32-bit ARM. Zephyr's convention
+# (int64_t = long long, int32_t = int) gives the application other types,
+# and so other C++ names for every Qt function that takes one, std::chrono
+# durations among them: a call to QTimer::singleShot(std::chrono::...) does
+# not link (QTimer::singleShotImpl). Zephyr's own help for the option names
+# this case. Zephyr reads this Kconfig before it defines the option, so this
+# default comes before its `default y`.
+configdefault ENFORCE_ZEPHYR_STDINT
+	default n
+
 config QT_GUI
 	bool "Build Qt GUI applications (raster QPainter)"
 	default y
