@@ -1,5 +1,5 @@
 #!/bin/bash
-# run-in-pool.sh <dev|X.Y|X.Y.Z> [<from>]: one run of replay.sh in a machine
+# run-in-pool.sh <dev|X.Y|X.Y.Z> [<from>], run-in-pool.sh pick <X.Y>: one run of replay.sh in a machine
 # of the orion pool.
 #
 # Borrows a machine of the pool qt6-for-zephyr, clones this repository there
@@ -9,8 +9,8 @@
 # The pushes go out from the machine with the caller's SSH key, through a
 # forwarded agent that lives only for this run: the key itself never leaves
 # the host. The key must be allowed to push to the port's repositories.
-# A release makes new tags; dev and X.Y replace our branch of that name
-# (see replay.sh).
+# A release makes new tags; dev and X.Y replace our branch of that name; a
+# pick adds to it (see replay.sh).
 #
 # Environment:
 #   ORION_URL   the orion server (required by the orion command line)
@@ -22,9 +22,11 @@
 
 set -u
 POOL=qt6-for-zephyr
-VERSION="${1:?usage: run-in-pool.sh <dev|X.Y|X.Y.Z> [<from>]   (for example: dev, 6.12 or 6.12.2)}"
-FROM="${2:-}"
-case "${VERSION#dev}$FROM" in *[!0-9.]*) echo "run-in-pool: give dev, a branch X.Y or a release X.Y.Z" >&2; exit 2 ;; esac
+[ $# -ge 1 ] || { echo "usage: run-in-pool.sh <dev|X.Y|X.Y.Z> [<from>]  or  run-in-pool.sh pick <X.Y>" >&2; exit 2; }
+for a in "$@"; do
+    case "$a" in dev|pick) ;; *[!0-9.]*|"") echo "run-in-pool: give dev, a branch X.Y, a release X.Y.Z, or pick <X.Y>" >&2; exit 2 ;; esac
+done
+ARGS="$*"
 : "${ORION_URL:?set ORION_URL to the orion server}"
 command -v orion > /dev/null || { echo "run-in-pool: the orion command is not on PATH" >&2; exit 2; }
 
@@ -64,7 +66,7 @@ ssh $forward -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogL
     mkdir -p ~/.ssh && ssh-keyscan -t ed25519 github.com >> ~/.ssh/known_hosts 2> /dev/null
     git clone -q --depth 1 https://github.com/signal-slot/qt-zephyr-port.git ~/qt-zephyr-port
     set +e
-    Q6Z_WORK=\$HOME/q6z PUSH='${PUSH:-1}' CHECK='${CHECK:-1}' ~/qt-zephyr-port/tools/replay/replay.sh $VERSION $FROM > ~/replay.log 2>&1
+    Q6Z_WORK=\$HOME/q6z PUSH='${PUSH:-1}' CHECK='${CHECK:-1}' ~/qt-zephyr-port/tools/replay/replay.sh $ARGS > ~/replay.log 2>&1
     rc=\$?
     cat ~/q6z/replay/report
     [ \$rc -eq 0 ] || tail -5 ~/replay.log

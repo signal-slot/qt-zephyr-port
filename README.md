@@ -20,11 +20,11 @@ git submodule update --init --depth 1 qtbase qtdeclarative qtshadertools qtsvg
 
 Add the other modules you need (`qtquick3d`, ...) to the last command.
 
-The branches are for people who change the port. Work lands on `6.12`:
-Qt's branch `6.12` plus the port commits, as in Qt, where the work for
-6.12.0, 6.12.1, ... is done on `6.12`. The next tag takes what was fixed
-there. `dev` is Qt's `dev` plus the same port commits, kept to be ready for
-the next Qt.
+The branches are for people who change the port, and they are run as Qt
+runs its own. Each is a branch Qt has, plus the port commits: `dev`, and
+the branches Qt still supports (`6.12`, ...). A change lands on
+`dev` first and is picked to the supported branches (a backport); a
+release tag is made from its branch.
 
 ## What is here
 
@@ -67,7 +67,7 @@ QT_ZEPHYR_PREFIX=$PREFIX tools/check-native-sim.sh   # Stage 2, run, compare pix
 ```
 
 `tools/check.sh` does all of it from a clone of this repository alone: it
-fetches qt6-for-zephyr (`QT_BRANCH`: the work branch by default, or a tag, or `dev`) into `Q6Z_WORK`, runs
+fetches qt6-for-zephyr (`QT_BRANCH`: `dev` by default, or another branch, or a tag) into `Q6Z_WORK`, runs
 Stage 1 and then the check. It is the gate a change must pass, and it has
 steps (`sources`, `configure`, `build`, `stage1`, `native-sim`) for callers
 that may not run one command for 15 minutes. For a change in a Qt fork,
