@@ -4,14 +4,23 @@
 # draw what they should.
 #
 #   tools/check.sh            every step, in order
-#   tools/check.sh <step>     one step: sources, configure, build, stage1,
-#                             native-sim
+#   tools/check.sh <step>     one step: sources, host, configure, build,
+#                             stage1, native-sim
 #
 # The steps exist because a full Stage 1 takes about 15 minutes on 8 cores,
 # more than one command of an unattended agent may take. Each step is safe to
 # run again: the build continues where it stopped.
 #
 #   sources     qt6-for-zephyr at QT_BRANCH with the submodules Stage 1 needs
+#   host        the host Qt (moc, rcc, syncqt, qsb, qmlcachegen, ...) built
+#               from these same sources, as Qt's own CI does. A host Qt of
+#               the same version number is not enough: a branch keeps its
+#               number while its tools change (upstream 6.12 changed syncqt
+#               in December 2026 and stayed 6.12.2). Built once per source
+#               state and kept; like `build`, it stops after
+#               BUILD_SLICE_SECS without an error, and returns at once when
+#               the host Qt is there. In all it took about 70 minutes on a
+#               machine of 8 cores and 11 GiB (5 jobs; 2026-12-13).
 #   configure   Stage 1 configure (build-qt-zephyr-native-sim.sh)
 #   build       build for at most BUILD_SLICE_SECS, then stop without an
 #               error. Run it as often as the machine needs (3 times on 8
@@ -34,8 +43,9 @@
 #                  link to each checkout in the place of that submodule, so
 #                  the build sees the checkout as it is, with what is not
 #                  committed yet.
-#   QT_HOST_PATH   host Qt of the same version (default: what `qt-host-path`
-#                  prints for the checkout; the VM image has that command)
+#   QT_HOST_PATH   a host Qt to use instead of the one the host step builds
+#   QT_HOST_ROOT   where the host step keeps what it built (default:
+#                  /opt/qt-host if it can write there, else $Q6Z_WORK/qt-host)
 #   ZEPHYR_BASE    Zephyr sources
 #   BUILD_SLICE_SECS  how long one `build` step may run (default 420)
 
@@ -78,13 +88,44 @@ module_dir() { # <submodule>
     done
 }
 
+# The modules whose tools a Stage 1 runs on the host.
+HOST_MODULES="qtbase qtshadertools qtdeclarative"
+
+# Where the host Qt for the sources as they are now is kept: the version and
+# a hash of the three modules' trees, with what is not committed yet.
+host_qt_dir() {
+    local ver root key m
+    ver=$(sed -n 's/^ *set(QT_REPO_MODULE_VERSION "\(.*\)")$/\1/p' "$QT_SOURCE_DIR/qtbase/.cmake.conf" 2> /dev/null)
+    [ -n "$ver" ] || die "$QT_SOURCE_DIR/qtbase/.cmake.conf has no version (run the sources step first)"
+    key=$(for m in $HOST_MODULES; do
+              git -C "$QT_SOURCE_DIR/$m" rev-parse "HEAD^{tree}" || exit 1
+              git -C "$QT_SOURCE_DIR/$m" diff HEAD
+              git -C "$QT_SOURCE_DIR/$m" ls-files --others --exclude-standard
+          done | sha1sum | cut -c1-12) || die "cannot read the sources of $HOST_MODULES"
+    root="${QT_HOST_ROOT:-}"
+    if [ -z "$root" ]; then
+        root=/opt/qt-host
+        [ -w "$root" ] || root="$Q6Z_WORK/qt-host"
+    fi
+    echo "$root/$ver-$key"
+}
+
 host_qt() {
     if [ -z "${QT_HOST_PATH:-}" ]; then
-        command -v qt-host-path > /dev/null \
-            || die "set QT_HOST_PATH to a host Qt of the checkout's version"
-        QT_HOST_PATH="$(qt-host-path "$QT_SOURCE_DIR")" || exit 1
+        QT_HOST_PATH="$(host_qt_dir)" || exit 1
+        [ -e "$QT_HOST_PATH/.done" ] || die "no host Qt for these sources yet: run the host step"
     fi
     export QT_HOST_PATH
+}
+
+# Parallel jobs a machine of this memory can take: a C++ job of Qt can take
+# 2 GiB.
+jobs_for_memory() {
+    local gib n
+    gib=$(awk '/MemTotal/ { print int($2 / 1048576) }' /proc/meminfo)
+    n=$((gib / 2)); [ "$n" -ge 1 ] || n=1
+    [ "$n" -le "$(nproc)" ] || n=$(nproc)
+    echo "$n"
 }
 
 step_sources() {
@@ -116,6 +157,43 @@ step_sources() {
         linked="$linked, $m is $dir"
     done
     say "sources: qt6-for-zephyr $QT_BRANCH $(git -C "$QT_SOURCE_DIR" rev-parse --short HEAD), qtbase $(git -C "$QT_SOURCE_DIR/qtbase" rev-parse --short HEAD)$linked"
+}
+
+step_host() {
+    if [ -n "${QT_HOST_PATH:-}" ]; then say "host: QT_HOST_PATH is given: $QT_HOST_PATH"; return; fi
+    local dir hb="$Q6Z_WORK/host-build" rc=0
+    dir="$(host_qt_dir)" || exit 1
+    if [ -e "$dir/.done" ]; then say "host: there: $dir"; return; fi
+    # A build tree of other sources (an earlier run) is not continued.
+    if [ "$(cat "$hb/.for" 2> /dev/null)" != "$dir" ]; then
+        rm -rf "$hb" && mkdir -p "$hb" "$(dirname "$dir")" || die "host: cannot make $hb"
+        # QT_HOST_PATH in the environment would make this a cross build.
+        (cd "$hb" && env -u QT_HOST_PATH "$QT_SOURCE_DIR/configure" -prefix "$dir" -release \
+            -submodules "$(echo $HOST_MODULES | tr ' ' ',')" -nomake examples -nomake tests \
+            -no-feature-xcb -no-feature-vulkan > "$Q6Z_WORK/host-configure.log" 2>&1) || {
+            tail -30 "$Q6Z_WORK/host-configure.log" >&2
+            die "host: configure (log: $Q6Z_WORK/host-configure.log)"; }
+        echo "$dir" > "$hb/.for"
+    fi
+    timeout "${BUILD_SLICE_SECS:-420}" cmake --build "$hb" --parallel "$(jobs_for_memory)" \
+        > "$Q6Z_WORK/host-build.log" 2>&1 || rc=$?
+    case $rc in
+        0)   logged "$Q6Z_WORK/host-install.log" cmake --install "$hb"
+             touch "$dir/.done"
+             rm -rf "$hb"
+             say "host: built: $dir" ;;
+        124) say "host: not complete yet ($(grep -o '^\[[0-9]*/[0-9]*\]' "$Q6Z_WORK/host-build.log" | tail -1)); run the host step again" ;;
+        *)   grep -n "FAILED\|error:\|Killed" "$Q6Z_WORK/host-build.log" | head -20 >&2
+             tail -15 "$Q6Z_WORK/host-build.log" >&2
+             die "host: build (log: $Q6Z_WORK/host-build.log)" ;;
+    esac
+}
+
+# Every slice of the host build, for a run of all steps.
+step_host_all() {
+    step_host || return 1
+    [ -z "${QT_HOST_PATH:-}" ] || return 0
+    until [ -e "$(host_qt_dir)/.done" ]; do step_host || return 1; done
 }
 
 step_configure() {
@@ -154,10 +232,11 @@ step_native_sim() {
 
 case "${1:-all}" in
     sources)    step_sources ;;
+    host)       step_host ;;
     configure)  step_configure ;;
     build)      step_build ;;
     stage1)     step_stage1 ;;
     native-sim) step_native_sim ;;
-    all)        step_sources && step_configure && step_stage1 && step_native_sim ;;
-    *)          echo "usage: check.sh [sources|configure|build|stage1|native-sim]" >&2; exit 2 ;;
+    all)        step_sources && step_host_all && step_configure && step_stage1 && step_native_sim ;;
+    *)          echo "usage: check.sh [sources|host|configure|build|stage1|native-sim]" >&2; exit 2 ;;
 esac

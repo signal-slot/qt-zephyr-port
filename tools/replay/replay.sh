@@ -287,12 +287,7 @@ check() {
         git -C "$W/$m.git" worktree add -q --detach "$wt/$m" "new/$t" >> "$W/check.log" 2>&1 \
             || { FAILED[super]="check: cannot check out $m (log: $W/check.log)"; return; }
     done
-    if ! qt-host-path "$wt" > /dev/null 2>&1; then
-        local ref="$t"; [ $KIND = branch ] || ref="v$t"
-        say "no host Qt of this version here, building one from upstream $ref"
-        qt-host-build "$ref" >> "$W/check.log" 2>&1 \
-            || { FAILED[super]="check: host Qt for $ref did not build (log: $W/check.log)"; return; }
-    fi
+    # check.sh builds the host Qt from these same sources (its host step).
     rm -rf "$cw"
     if Q6Z_WORK="$cw" QT_SOURCE_DIR="$wt" BUILD_SLICE_SECS=86400 bash "$LAYER/tools/check.sh" >> "$W/check.log" 2>&1; then
         report "check $t: PASS"

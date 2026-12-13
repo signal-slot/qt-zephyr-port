@@ -42,8 +42,10 @@ Everything that names a board is in this repository:
 ## The two stages
 
 1. **Stage 1** builds Qt as static archives without Zephyr's headers
-   (`build-qt-zephyr-<target>.sh`). It needs a host Qt of the same version
-   for `moc`, `rcc` and the other tools.
+   (`build-qt-zephyr-<target>.sh`). It needs a host Qt for `moc`, `rcc`,
+   `syncqt` and the other tools, built from the same Qt sources: the same
+   version number is not enough on a branch, whose tools change while its
+   number stays.
 2. **Stage 2** is an ordinary Zephyr build of `qt-app/` with this repository
    as a module. It compiles the few Qt files that need Zephyr's headers and
    links the Stage 1 archives.
@@ -57,7 +59,7 @@ so it is the first place to try a change. Boards come after it.
 
 ```sh
 export QT_SOURCE_DIR=/path/to/qt6-for-zephyr     # the checkout from above
-export QT_HOST_PATH=/path/to/host-qt             # same Qt version
+export QT_HOST_PATH=/path/to/host-qt             # built from the same sources
 export ZEPHYR_BASE=/path/to/zephyr
 export PREFIX=/path/to/qt-zephyr-native-sim
 
@@ -68,9 +70,11 @@ QT_ZEPHYR_PREFIX=$PREFIX tools/check-native-sim.sh   # Stage 2, run, compare pix
 
 `tools/check.sh` does all of it from a clone of this repository alone: it
 fetches qt6-for-zephyr (`QT_BRANCH`: `dev` by default, or another branch, or a tag) into `Q6Z_WORK`, runs
-Stage 1 and then the check. It is the gate a change must pass, and it has
-steps (`sources`, `configure`, `build`, `stage1`, `native-sim`) for callers
-that may not run one command for 15 minutes. For a change in a Qt fork,
+Stage 1 and then the check. It builds the host Qt itself, from the same
+sources, and keeps it for the next run with the same sources. It is the gate
+a change must pass, and it has steps (`sources`, `host`, `configure`,
+`build`, `stage1`, `native-sim`) for callers that may not run one command
+for 15 minutes. For a change in a Qt fork,
 `QT_MODULE_DIRS="qtbase=/path/to/checkout"` puts that checkout in the place
 of the submodule.
 
