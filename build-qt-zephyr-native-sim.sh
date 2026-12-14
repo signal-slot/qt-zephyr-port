@@ -48,6 +48,19 @@ mkdir -p "$BUILD_DIR/empty-find-root"
 
 info "Configuring Qt6 for Zephyr native_sim (x86_64, host gcc)..."
 info "  source:      $QT_SOURCE_DIR"
+
+# The modules Stage 1 builds. Before Qt 6.11 a superbuild could not import a
+# host tool (here qsb, from QT_HOST_PATH) for a module it did not build itself:
+# its CMake packages were read with QT_NO_CREATE_TARGETS set, so Qt6::qsb did
+# not exist and qtdeclarative built no Qt Quick at all (seen on 6.8). Upstream
+# replaced that in 6.11 (2f9795aba2f). There, qtshadertools is built too.
+QT_VERSION_OF_SOURCES="$(sed -n 's/^ *set(QT_REPO_MODULE_VERSION "\(.*\)")$/\1/p' "$QT_SOURCE_DIR/qtbase/.cmake.conf")"
+STAGE1_SUBMODULES="qtbase;qtdeclarative;qtsvg"
+case "$QT_VERSION_OF_SOURCES" in
+    6.[0-9].*|6.10.*) STAGE1_SUBMODULES="$STAGE1_SUBMODULES;qtshadertools" ;;
+esac
+STAGE1_SUBMODULES="${QT_SUBMODULES:-$STAGE1_SUBMODULES}"
+builds() { case ";$STAGE1_SUBMODULES;" in *";$1;"*) echo ON ;; *) echo OFF ;; esac; }
 info "  build:       $BUILD_DIR"
 info "  prefix:      $PREFIX"
 info "  ZEPHYR_BASE: $ZEPHYR_BASE"
@@ -100,7 +113,10 @@ CMAKE_OPTS=(
     -DCMAKE_TOOLCHAIN_FILE="${BUILD_DIR}/zephyr-native-sim-toolchain.cmake"
     -DCMAKE_BUILD_TYPE=Release
     -DBUILD_SHARED_LIBS=OFF
-    -DFEATURE_static=ON
+    # Static through BUILD_SHARED_LIBS alone, as configure -static does: Qt
+    # derives FEATURE_static from it. Setting FEATURE_static as well stops
+    # configure on Qt 6.8, whose alias check fails when an alias is given
+    # (list(TRANSFORM REMOVE_DUPLICATES); upstream fixed it in 6ccee802a9a, not on 6.8).
     -DQT_HOST_PATH="$QT_HOST_PATH"
     # Stage 1 cross-build uses an AArch64-specific mkspec whose
     # qplatformdefs.h deliberately does NOT include <zephyr/kernel.h>
@@ -247,7 +263,7 @@ CMAKE_OPTS=(
     # (Quick 3D links QtShaderTools for its runtime material shader
     # generation, so the target-side library is built then; see the
     # BUILD_qtshadertools note below).
-    "-DQT_BUILD_SUBMODULES=${QT_SUBMODULES:-qtbase;qtdeclarative;qtsvg}"
+    "-DQT_BUILD_SUBMODULES=$STAGE1_SUBMODULES"
     # Explicitly force these submodules ON.  An earlier Tier 2 build
     # configured this tree with -DBUILD_qtdeclarative=OFF and the cache
     # still carries it as UNINITIALIZED=OFF, which makes
@@ -259,9 +275,9 @@ CMAKE_OPTS=(
     # errors when cross-built without full libstdc++ threads.  Skip the
     # target build -- the only thing qtdeclarative actually needs from
     # qtshadertools is the host `qsb` tool, which lives in QT_HOST_PATH.
-    "-DBUILD_qtshadertools=$(case ";${QT_SUBMODULES:-}" in *";qtshadertools;"*|*";qtshadertools") echo ON;; *) echo OFF;; esac)"
-    "-DBUILD_qtquick3d=$(case ";${QT_SUBMODULES:-}" in *";qtquick3d;"*|*";qtquick3d") echo ON;; *) echo OFF;; esac)"
-    "-DBUILD_qtquicktimeline=$(case ";${QT_SUBMODULES:-}" in *";qtquicktimeline;"*|*";qtquicktimeline") echo ON;; *) echo OFF;; esac)"
+    "-DBUILD_qtshadertools=$(builds qtshadertools)"
+    "-DBUILD_qtquick3d=$(builds qtquick3d)"
+    "-DBUILD_qtquicktimeline=$(builds qtquicktimeline)"
     # Qt Quick 3D on the target: no assimp asset importer (a host tooling
     # step; balsam converts assets on the host) and no OpenXR. Both are
     # large and thread-based; the runtime renderer needs neither.

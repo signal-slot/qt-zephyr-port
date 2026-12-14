@@ -285,7 +285,10 @@ CMAKE_OPTS=(
     -DCMAKE_TOOLCHAIN_FILE="${BUILD_DIR}/zephyr-rpi4-toolchain.cmake"
     -DCMAKE_BUILD_TYPE=Release
     -DBUILD_SHARED_LIBS=OFF
-    -DFEATURE_static=ON
+    # Static through BUILD_SHARED_LIBS alone, as configure -static does: Qt
+    # derives FEATURE_static from it. Setting FEATURE_static as well stops
+    # configure on Qt 6.8, whose alias check fails when an alias is given
+    # (list(TRANSFORM REMOVE_DUPLICATES); upstream fixed it in 6ccee802a9a, not on 6.8).
     -DQT_HOST_PATH="$QT_HOST_PATH"
     # Stage 1 cross-build uses an AArch64-specific mkspec whose
     # qplatformdefs.h deliberately does NOT include <zephyr/kernel.h>
