@@ -19,8 +19,10 @@
 #               in December 2026 and stayed 6.12.2). Built once per source
 #               state and kept; like `build`, it stops after
 #               BUILD_SLICE_SECS without an error, and returns at once when
-#               the host Qt is there. In all it took about 70 minutes on a
-#               machine of 8 cores and 11 GiB (5 jobs; 2026-12-13).
+#               the host Qt is there. In all it takes about 26 minutes on a
+#               machine of 8 cores and 11 GiB (5 jobs; dev and 6.12,
+#               2026-12-14), with what HOST_CONFIGURE leaves out; it took 70
+#               with everything.
 #   configure   Stage 1 configure (build-qt-zephyr-native-sim.sh)
 #   build       build for at most BUILD_SLICE_SECS, then stop without an
 #               error. Run it as often as the machine needs (3 times on 8
@@ -91,17 +93,33 @@ module_dir() { # <submodule>
 # The modules whose tools a Stage 1 runs on the host.
 HOST_MODULES="qtbase qtshadertools qtdeclarative"
 
+# How the host Qt is configured. Stage 1 takes only its tools (moc, rcc,
+# uic, syncqt, qsb, qmlcachegen, qmltyperegistrar, ...) and their CMake
+# packages, so what no tool needs is left out: the modules that only a
+# program would link (SQL, Test, Network, D-Bus, Print Support) and the
+# Qt Quick Controls styles. A unity build (supported by Qt, built in Qt's CI)
+# compiles several sources as one.
+HOST_CONFIGURE="-release -unity-build -nomake examples -nomake tests
+    -no-feature-xcb -no-feature-vulkan
+    -no-feature-sql -no-feature-testlib -no-feature-network -no-feature-dbus
+    -no-feature-printsupport
+    -no-feature-quickcontrols2-fusion -no-feature-quickcontrols2-imagine
+    -no-feature-quickcontrols2-material -no-feature-quickcontrols2-universal
+    -no-feature-quickcontrols2-fluentwinui3 -no-feature-quickcontrols2-macos
+    -no-feature-quickcontrols2-ios -no-feature-quickcontrols2-windows"
+
 # Where the host Qt for the sources as they are now is kept: the version and
 # a hash of the three modules' trees, with what is not committed yet.
 host_qt_dir() {
     local ver root key m
     ver=$(sed -n 's/^ *set(QT_REPO_MODULE_VERSION "\(.*\)")$/\1/p' "$QT_SOURCE_DIR/qtbase/.cmake.conf" 2> /dev/null)
     [ -n "$ver" ] || die "$QT_SOURCE_DIR/qtbase/.cmake.conf has no version (run the sources step first)"
-    key=$(for m in $HOST_MODULES; do
-              git -C "$QT_SOURCE_DIR/$m" rev-parse "HEAD^{tree}" || exit 1
-              git -C "$QT_SOURCE_DIR/$m" diff HEAD
-              git -C "$QT_SOURCE_DIR/$m" ls-files --others --exclude-standard
-          done | sha1sum | cut -c1-12) || die "cannot read the sources of $HOST_MODULES"
+    key=$({ echo "$HOST_CONFIGURE"
+            for m in $HOST_MODULES; do
+                git -C "$QT_SOURCE_DIR/$m" rev-parse "HEAD^{tree}" || exit 1
+                git -C "$QT_SOURCE_DIR/$m" diff HEAD
+                git -C "$QT_SOURCE_DIR/$m" ls-files --others --exclude-standard
+            done; } | sha1sum | cut -c1-12) || die "cannot read the sources of $HOST_MODULES"
     root="${QT_HOST_ROOT:-}"
     if [ -z "$root" ]; then
         root=/opt/qt-host
@@ -168,9 +186,10 @@ step_host() {
     if [ "$(cat "$hb/.for" 2> /dev/null)" != "$dir" ]; then
         rm -rf "$hb" && mkdir -p "$hb" "$(dirname "$dir")" || die "host: cannot make $hb"
         # QT_HOST_PATH in the environment would make this a cross build.
-        (cd "$hb" && env -u QT_HOST_PATH "$QT_SOURCE_DIR/configure" -prefix "$dir" -release \
-            -submodules "$(echo $HOST_MODULES | tr ' ' ',')" -nomake examples -nomake tests \
-            -no-feature-xcb -no-feature-vulkan > "$Q6Z_WORK/host-configure.log" 2>&1) || {
+        # shellcheck disable=SC2086
+        (cd "$hb" && env -u QT_HOST_PATH "$QT_SOURCE_DIR/configure" -prefix "$dir" \
+            -submodules "$(echo $HOST_MODULES | tr ' ' ',')" $HOST_CONFIGURE \
+            > "$Q6Z_WORK/host-configure.log" 2>&1) || {
             tail -30 "$Q6Z_WORK/host-configure.log" >&2
             die "host: configure (log: $Q6Z_WORK/host-configure.log)"; }
         echo "$dir" > "$hb/.for"
