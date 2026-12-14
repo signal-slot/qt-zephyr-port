@@ -22,7 +22,7 @@ Add the other modules you need (`qtquick3d`, ...) to the last command.
 
 The branches are for people who change the port, and they are run as Qt
 runs its own. Each is a branch Qt has, plus the port commits: `dev`, and
-the branches Qt still supports (`6.13`, `6.12`). A change lands on
+the branches Qt still supports (`6.13`, `6.12`, `6.8`). A change lands on
 `dev` first and is picked to the supported branches (a backport); a
 release tag is made from its branch.
 
