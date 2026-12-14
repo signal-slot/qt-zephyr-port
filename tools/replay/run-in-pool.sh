@@ -129,6 +129,13 @@ if [ $rc -ne 0 ]; then
     # shellcheck disable=SC2086
     scp -q $SSH_OPTS -P "$port" \
         "$host:replay.log" "$host:q6z/replay/check.log" "$logs/" 2> /dev/null
+    # What each example printed and drew on native_sim: a failed comparison
+    # cannot be explained from check.log alone (quick-min drew nothing on
+    # 2026-12-14, and its run.log was gone with the machine).
+    # shellcheck disable=SC2029,SC2086
+    ssh $SSH_OPTS -p "$port" "$host" \
+        'cd q6z/replay/check/check 2> /dev/null && tar cf - */run.log */build.log */*.png 2> /dev/null' \
+        2> /dev/null | tar xf - -C "$logs" 2> /dev/null
     echo "run-in-pool: logs of the failed run: $logs" >&2
 fi
 trap - EXIT
