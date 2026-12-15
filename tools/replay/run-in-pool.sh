@@ -18,7 +18,6 @@
 #   PUSH        0: replay and check only (default 1)
 #   CHECK       0: replay only (then nothing is pushed either)
 #   LEASE_WAIT  seconds to wait for a machine when the pool is full (default 7200)
-#   MIN_MEM_GIB memory a machine must have to be used (default 8)
 #
 # Exit status: replay.sh's. The report is printed at the end.
 
@@ -42,8 +41,8 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# One machine that can build Qt: leased, up, reachable by SSH, with
-# MIN_MEM_GIB of memory. Sets env_id, host and port; fails with a message.
+# One machine: leased, up and reachable by SSH. Sets env_id, host and port;
+# fails with a message.
 # A full pool answers 409 and keeps the request in its queue; asking again
 # with the same holder keeps that place.
 get_machine() {
@@ -78,9 +77,9 @@ for e in json.load(sys.stdin):
     [ -n "$endpoint" ] || { echo "run-in-pool: $member did not come up" >&2; return 1; }
     host="${endpoint%:*}"; port="${endpoint##*:}"
     # "running" comes before sshd answers; wait up to five minutes for it.
-    # The memory is read in the same call: a Hyper-V host that is short of
-    # memory starts its guest with 1 GiB whatever was asked, and a Qt build
-    # dies there.
+    # The memory the machine has is printed with it, for the report: orion
+    # gives a machine its whole memory (Hyper-V guests too since orion
+    # 893117f; before, one shrank to 1 GiB during a build).
     for _ in $(seq 30); do
         # shellcheck disable=SC2086
         mem="$(ssh $SSH_OPTS -o ConnectTimeout=10 -o BatchMode=yes -p "$port" "$host" \
@@ -88,7 +87,7 @@ for e in json.load(sys.stdin):
         sleep 10
     done
     [ -n "$mem" ] || { echo "run-in-pool: cannot reach $member ($endpoint) by SSH" >&2; return 1; }
-    [ "$mem" -ge "${MIN_MEM_GIB:-8}" ] || { echo "run-in-pool: $member has $mem GiB of memory" >&2; return 1; }
+    echo "run-in-pool: $member ($endpoint), $mem GiB of memory" >&2
 }
 
 waited=0
