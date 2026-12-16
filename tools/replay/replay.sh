@@ -22,6 +22,9 @@
 # replay.sh dev        upstream's dev moved: put the port commits of our dev
 # replay.sh 6.12       (or 6.12) on its head and replace our branch, only if
 #                      it is still the commit this run saw.
+#                      For dev, "its head" is, per fork, the commit that
+#                      upstream qt5's dev pins, not the head of the module's
+#                      dev: see ON_PINS below.
 # replay.sh 6.13 dev   create our 6.13 from the port commits of our dev (or
 #                      of another branch, or of a release: 6.12.1). Refused
 #                      if our 6.13 exists.
@@ -95,6 +98,16 @@ else echo "replay: $T is not dev, a branch X.Y or a release X.Y.Z" >&2; exit 2; 
 if [ $KIND = release ]; then UP_REF="refs/upstream/v$T"; UP_SHORT="v$T"; UP_FETCH="refs/tags/v$T"
 else UP_REF="refs/upstream/$T"; UP_SHORT="$T"; UP_FETCH="refs/heads/$T"; fi
 UP_NAME="upstream's $UP_SHORT"
+# ON_PINS=1: each fork's port commits go on the commit upstream qt5 pins for
+# that module, not on the head of upstream's module branch. Used for dev.
+# The modules of upstream's dev do not move together: a qtbase dev change
+# can break qtsvg dev until qtsvg follows (2026-12-16: qtbase 0ebdbe0e9e0
+# stopped installing qplatformdefs.h, and qtsvg dev still included it).
+# qt5's dev pins a set that upstream's CI built together, and the modules
+# we do not fork (qtsvg, ...) come from those pins anyway, so the forks
+# must come from the same set.
+ON_PINS=0
+[ "$T" = dev ] && [ $PICK -eq 0 ] && ON_PINS=1
 # The branch the forks' entries in .gitmodules name.
 case "$T" in dev) MOD_BRANCH=dev ;; *.*.*) MOD_BRANCH="${T%.*}" ;; *) MOD_BRANCH="$T" ;; esac
 W="$Q6Z_WORK/replay"
@@ -109,7 +122,7 @@ mkdir -p "$W" || exit 2
 
 say()    { echo "replay: $*"; }
 report() { echo "$*" | tee -a "$W/report"; }
-declare -A FAILED MADE EXISTS SRC   # <repo> -> reason / 1 (made) / 1 (our tag was there) / commit the port commits were read from (forks)
+declare -A FAILED MADE EXISTS SRC ONTO   # <repo> -> reason / 1 (made) / 1 (our tag was there) / commit the port commits were read from (forks) / upstream commit they were put on (forks)
 
 # ---- clones ---------------------------------------------------------------
 clone() { # <dir> <origin name> <upstream name>
@@ -140,6 +153,15 @@ clone() { # <dir> <origin name> <upstream name>
 replay() { # <module>
     local m="$1" d="$W/$1.git" up base src port c wt n=0 fixed=0 dropped=0 how start have all
     up="$(git -C "$d" rev-parse -q --verify "$UP_REF^{commit}")" || { FAILED[$m]="no $UP_NAME"; return; }
+    if [ $ON_PINS -eq 1 ]; then
+        up="$(git -C "$W/super.git" rev-parse -q --verify "$UP_REF:$m")" || { FAILED[$m]="upstream qt5 $UP_SHORT pins no $m"; return; }
+        # The pin is normally in the history of upstream's module branch,
+        # fetched already; if not, fetch it by its id.
+        git -C "$d" cat-file -e "$up^{commit}" 2> /dev/null \
+            || git -C "$d" fetch -q --filter=blob:none upstream "$up" \
+            || { FAILED[$m]="cannot fetch $m $up, which upstream qt5 $UP_SHORT pins"; return; }
+    fi
+    ONTO[$m]="$up"
     start="$up"
     src="$(git -C "$d" rev-parse -q --verify "$SRC_REF^{commit}")" || { FAILED[$m]="the fork has no $SRC_NAME"; return; }
     # The upstream commit the source stands on: the port commits are what
@@ -198,7 +220,8 @@ replay() { # <module>
         MADE[$m]=1; report "$m $T: unchanged"; return
     fi
     MADE[$m]=1
-    report "$m $T: $n port commits of $SRC_NAME on $UP_NAME $(git -C "$d" rev-parse --short=10 "$up") ($fixed with a known conflict resolved, $dropped empty and dropped)"
+    local on="$UP_NAME"; [ $ON_PINS -eq 1 ] && on="the commit upstream qt5 $UP_SHORT pins,"
+    report "$m $T: $n port commits of $SRC_NAME on $on $(git -C "$d" rev-parse --short=10 "$up") ($fixed with a known conflict resolved, $dropped empty and dropped)"
     if [ -n "${EXISTS[$m]:-}" ]; then
         if [ "$(git -C "$d" rev-parse "new/$T^{tree}")" = "$(git -C "$d" rev-parse "refs/ours/v$T^{tree}")" ]; then
             report "$m $T: our tag v$T exists and has the same files"
@@ -244,11 +267,12 @@ for line in open(path):
     out.append(line)
 open(path, 'w').writelines(out)
 PY
+    local on="$UP_NAME"; [ $ON_PINS -eq 1 ] && on="the commit upstream qt5 pins for the module"
     msg="Submodules: the Zephyr forks of qtbase, qtdeclarative, qtquick3d and qtshadertools
 
 This is the only change this repository makes to upstream qt5: the
 four modules that carry Zephyr changes come from their forks
-(../<module>-for-zephyr.git): $UP_NAME with the port
+(../<module>-for-zephyr.git): $on with the port
 commits on top. Every other module stays at the commit upstream
 qt5 pins. The relative URLs are made absolute, because they would
 resolve against this fork's GitHub organization.
@@ -261,7 +285,7 @@ github.com/$ORG/qt-zephyr-port.
         sha="$(git -C "$W/$m.git" rev-parse "new/$t")"
         git -C "$wt" update-index --cacheinfo "160000,$sha,$m"
         msg="$msg
-$m: $(git -C "$W/$m.git" rev-parse --short=10 "new/$t") ($(git -C "$W/$m.git" rev-list --count "$UP_REF..new/$t") commits on $UP_NAME)"
+$m: $(git -C "$W/$m.git" rev-parse --short=10 "new/$t") ($(git -C "$W/$m.git" rev-list --count "${ONTO[$m]}..new/$t") commits on $(git -C "$W/$m.git" rev-parse --short=10 "${ONTO[$m]}"))"
     done
     git -C "$wt" add .gitmodules && git -C "$wt" commit -q -m "$msg" || { FAILED[$id]="cannot commit the submodule change"; return; }
     # A branch, and nothing moved: keep our commit instead of an equal new one.
@@ -360,8 +384,9 @@ else
     report "$T: the port commits of $SRC_NAME on $UP_NAME"
 fi
 
-for m in $FORKS; do clone "$m" "$m-for-zephyr" "$m" || { echo "replay: FAIL: cannot fetch $m" >&2; exit 1; }; done
+# qt5 first: with ON_PINS, the forks are put on the commits it pins.
 clone super qt6-for-zephyr qt5 || { echo "replay: FAIL: cannot fetch qt6-for-zephyr" >&2; exit 1; }
+for m in $FORKS; do clone "$m" "$m-for-zephyr" "$m" || { echo "replay: FAIL: cannot fetch $m" >&2; exit 1; }; done
 
 for m in $FORKS; do replay "$m"; done
 super
