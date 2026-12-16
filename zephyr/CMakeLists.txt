@@ -130,6 +130,46 @@ if(NOT _qz_moc_included)
     target_sources(app PRIVATE "${_qz_moc_dir}/moc_qeventdispatcher_zephyr_p.cpp")
 endif()
 
+# Threads (CONFIG_QT_THREAD, Kconfig): the Qt of QT_ZEPHYR_PREFIX and the
+# configuration must agree, or QThread is missing or Qt's mutexes run without
+# the POSIX objects behind them.
+file(STRINGS "${QT_ZEPHYR_PREFIX}/include/QtCore/qconfig.h" _qz_thread_feature
+     REGEX "^#define QT_FEATURE_thread 1")
+if(_qz_thread_feature AND NOT CONFIG_QT_THREAD)
+    message(FATAL_ERROR "qt-zephyr-port: ${QT_ZEPHYR_PREFIX} was built with "
+        "FEATURE_thread=ON; set CONFIG_QT_THREAD=y.")
+elseif(CONFIG_QT_THREAD AND NOT _qz_thread_feature)
+    message(FATAL_ERROR "qt-zephyr-port: CONFIG_QT_THREAD=y, but ${QT_ZEPHYR_PREFIX} "
+        "was built without threads (build-qt-zephyr-rpi4.sh: WITH_THREADS=1).")
+endif()
+if(CONFIG_QT_THREAD)
+    # The Kconfig raises both pools to 128; an application may lower them.
+    foreach(_qz_pool CONFIG_MAX_PTHREAD_COND_COUNT CONFIG_MAX_PTHREAD_MUTEX_COUNT)
+        if(${_qz_pool} LESS 64)
+            message(FATAL_ERROR "qt-zephyr-port: ${_qz_pool}=${${_qz_pool}} is too "
+                "small for a Qt with threads (QReadWriteLock alone takes 32 "
+                "condition variables and 16 mutexes); use 64 or more.")
+        endif()
+    endforeach()
+    # QThread on k_threads needs <zephyr/kernel.h>, so it is built here, like
+    # the event dispatcher. Stage 1 compiled QMutex and QWaitCondition against
+    # stand-ins for <pthread.h> and <semaphore.h>; the ABI check compares them
+    # with this Zephyr's.
+    target_sources(app PRIVATE
+        "${QT_QTBASE_SOURCE}/src/corelib/thread/qthread_zephyr.cpp"
+        "${CMAKE_CURRENT_LIST_DIR}/../src/qzephyr_thread_abi_check.c"
+    )
+    # libstdc++ on C11 threads includes Zephyr's <threads.h>, which is
+    # written for C: g++ has no _Noreturn, and its `#define thread_local
+    # _Thread_local` (C++ has the keyword, not a macro) breaks every later
+    # thread_local, picolibc's errno among them. Defining thread_local as
+    # itself keeps the header from defining it.
+    zephyr_compile_options(
+        "$<$<COMPILE_LANGUAGE:CXX>:-D_Noreturn=__attribute__((__noreturn__))>"
+        "$<$<COMPILE_LANGUAGE:CXX>:-Dthread_local=thread_local>"
+    )
+endif()
+
 # Idle keep-alive thread (src/qzephyr_keepalive.c): prevents the silent
 # idle/SysTick clock-gating hang seen on long GUI soaks (collidingmice).
 # Force-linked with -u because the TU's only symbols are a K_THREAD_DEFINE

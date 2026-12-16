@@ -106,4 +106,13 @@ run time; on native_sim it is a link error.
 | native_sim (x86_64) | `build-qt-zephyr-native-sim.sh` | raster, SDL display |
 | NXP MIMXRT1170-EVKB (Cortex-M7) | `build-qt-zephyr-rt1170.sh` | raster |
 | Toradex Verdin AM62P (Cortex-A53) | `build-qt-zephyr-am62p.sh` | OpenGL ES through YakoGL, see `docs/qt-yakogl-am62p.md` |
-| Raspberry Pi 4 (Cortex-A72) | `build-qt-zephyr-rpi4.sh` | raster, or OpenGL ES with `WITH_GL=1` |
+| Raspberry Pi 4 (Cortex-A72) | `build-qt-zephyr-rpi4.sh` | raster, or OpenGL ES with `WITH_GL=1`; threads with `WITH_THREADS=1` |
+| QEMU, two Cortex-A53 (`qemu_cortex_a53/qemu_cortex_a53/smp`) | `build-qt-zephyr-rpi4.sh` | Qt Core only (no display); `tools/check-qemu-threads.sh` |
+
+## Threads
+
+Stage 1 builds Qt without threads (`FEATURE_thread=OFF`) by default: the
+Zephyr SDK's libstdc++ has none. With a toolchain built by
+`tools/toolchain-threads/build.sh`, `build-qt-zephyr-rpi4.sh` with
+`WITH_THREADS=1` and `CONFIG_QT_THREAD=y` give `QThread` on Zephyr's
+threads; see `docs/qt-threads.md`.

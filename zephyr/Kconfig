@@ -84,6 +84,60 @@ config QT_SQL
 	  SQLite driver.  Uses in-memory databases (:memory:) by default
 	  since Zephyr typically has no mounted filesystem.
 
+config QT_THREAD
+	bool "Qt built with threads (FEATURE_thread=ON)"
+	depends on ARCH_HAS_THREAD_LOCAL_STORAGE && TOOLCHAIN_SUPPORTS_THREAD_LOCAL_STORAGE
+	select POSIX_API
+	select POSIX_THREADS
+	select POSIX_SEMAPHORES
+	select THREAD_STACK_INFO
+	select DYNAMIC_THREAD
+	select DYNAMIC_THREAD_ALLOC
+	select THREAD_LOCAL_STORAGE
+	select COMMON_LIBC_THRD
+	help
+	  The Qt of QT_ZEPHYR_PREFIX was built with FEATURE_thread=ON
+	  (build-qt-zephyr-rpi4.sh with WITH_THREADS=1, which needs a toolchain
+	  whose libstdc++ has threads: tools/toolchain-threads/). The module
+	  then builds QThread, which runs on k_threads (qtbase's
+	  qthread_zephyr.cpp). QMutex and QWaitCondition use Zephyr's POSIX
+	  mutexes, condition variables and semaphores, and libstdc++'s
+	  std::thread, std::mutex and std::condition_variable use its C11
+	  threads, which are built on the same POSIX objects. The configure
+	  fails when this option and the Qt of QT_ZEPHYR_PREFIX disagree.
+
+if QT_THREAD
+
+config QT_THREAD_STACK_SIZE
+	int "Default QThread stack size"
+	default 65536
+	help
+	  Stack size, in bytes, of a QThread whose stack size the application
+	  did not set (QThread::setStackSize()). The stacks come from
+	  k_thread_stack_alloc(): from the dynamic thread pool when its stacks
+	  are large enough (CONFIG_DYNAMIC_THREAD_POOL_SIZE,
+	  CONFIG_DYNAMIC_THREAD_STACK_SIZE; Zephyr's default pool is empty),
+	  otherwise from the kernel heap (CONFIG_HEAP_MEM_POOL_SIZE).
+
+# The kernel heap holds at least four QThread stacks of the default size.
+config HEAP_MEM_POOL_ADD_SIZE_QT_THREAD
+	def_int 262144
+
+# Qt and libstdc++ share Zephyr's pools of POSIX mutexes and condition
+# variables (default 5 each). The first contended QReadWriteLock makes 16
+# private objects at once, each with two std::condition_variable and a
+# std::mutex, and Qt never frees them: 32 condition variables and 16 mutexes.
+# Every QThread adds one of each (its QWaitCondition). Zephyr defines the
+# pools after this file is read, so these defaults come before its own; the
+# module's CMakeLists.txt refuses fewer than 64.
+configdefault MAX_PTHREAD_MUTEX_COUNT
+	default 128
+
+configdefault MAX_PTHREAD_COND_COUNT
+	default 128
+
+endif # QT_THREAD
+
 config QT_NETWORK
 	bool "Build Qt Network applications (QTcpSocket / QUdpSocket)"
 	default n
