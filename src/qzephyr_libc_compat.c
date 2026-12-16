@@ -10,7 +10,14 @@
  * to fit: R_AARCH64_CALL26"): address 0 is out of branch range of the image.
  * The 64-bit variants map to the plain calls (off_t is 64-bit here); the
  * others report failure. All weak, so a libc that has them wins.
+ *
+ * fseeko() and ftello() are POSIX: a libc compiled as strict ISO C (native_sim
+ * builds this with the host's glibc and -std=c17) declares them only when
+ * asked to, and GCC 14 and later stop at a call to an undeclared function.
  */
+#ifndef _POSIX_C_SOURCE
+#define _POSIX_C_SOURCE 200809L
+#endif
 #include <errno.h>
 #include <stdio.h>
 #include <stddef.h>
