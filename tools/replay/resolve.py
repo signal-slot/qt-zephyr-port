@@ -19,6 +19,13 @@ def rule(path, ours, theirs):
         return ours
     if path.endswith('qssgrenderbuffermanager.cpp') and o == '    const int maxSampleCount = 1024;' and 'QT_QUICK3D_IBL_SAMPLES' in t:
         return t.replace('sampleCount x', 'maxSampleCount x').replace('static const int sampleCount =', 'static const int maxSampleCount =')
+    # qlockfile_unix.cpp: the port uses its at-file functions under QT_LOCKFILE_AT_FILE_FUNCTIONS
+    # (AT_FDCWD and not Zephyr). Upstream a2d14d8b338 wrote the fstatat() check with POSIX names
+    # instead of QT_STATBUF/QT_FSTATAT; the port's line is upstream's, with that macro.
+    if path.endswith('qlockfile_unix.cpp') and 'QT_LOCKFILE_AT_FILE_FUNCTIONS' not in o \
+            and t.count('defined(QT_LOCKFILE_AT_FILE_FUNCTIONS)') == 1 and o.count('defined(AT_FDCWD)') == 1 \
+            and 'fstatat' in o.lower() and 'fstatat' in t.lower():
+        return ours.replace('defined(AT_FDCWD)', 'defined(QT_LOCKFILE_AT_FILE_FUNCTIONS)')
     if path.endswith('corelib/CMakeLists.txt'):
         if 'qlocale' not in t and 'OR ' + Z in t and 'NOT WASM' in t:
             if o == 'qt_internal_extend_target(Core CONDITION UNIX AND NOT APPLE AND NOT WASM AND NOT ANDROID':
