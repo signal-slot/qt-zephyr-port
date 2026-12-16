@@ -26,7 +26,9 @@
 #   GCC_SRC                 a zephyrproject-rtos/gcc checkout to use; by
 #                           default it is cloned into $OUT.build/gcc
 #
-# Needs the host's gcc, g++, make, GMP, MPFR and MPC development files.  About
+# Needs the host's gcc, g++, make, flex, GMP, MPFR and MPC development files
+# (flex: a gcc checkout from git, unlike a release tarball, has no generated
+# lexer, gcc/gengtype-lex.cc, and the build stops without it).  About
 # 15 minutes on 20 cores.
 set -euo pipefail
 
@@ -40,6 +42,10 @@ GCC_BASE=35930988cbdc3c8dbf577372e5c567acb749ac4d
 TARGET=aarch64-zephyr-elf
 
 die() { echo "toolchain-threads: $*" >&2; exit 1; }
+
+for tool in gcc g++ make flex; do
+    command -v "$tool" > /dev/null || die "'$tool' not found on the host"
+done
 
 SDK_TC="$SDK/gnu/$TARGET"
 [ -x "$SDK_TC/bin/$TARGET-gcc" ] || die "no $TARGET toolchain under $SDK/gnu"
