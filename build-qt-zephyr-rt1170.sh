@@ -284,6 +284,9 @@ CMAKE_OPTS=(
     -DFEATURE_getentropy=OFF
     -DFEATURE_inotify=OFF
     -DFEATURE_linkat=OFF
+    # dirfd(): declared by picolibc, newlib and Zephyr's <dirent.h>, built by
+    # none of them. QFileSystemIterator calls it on Qt's dev branch.
+    -DFEATURE_dirfd=OFF
     -DFEATURE_memmem=OFF
     -DFEATURE_memrchr=OFF
     -DFEATURE_ppoll=OFF
