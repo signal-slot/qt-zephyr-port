@@ -32,6 +32,19 @@ if(NOT DEFINED ENV{QT_ZEPHYR_PREFIX})
 endif()
 set(QT_ZEPHYR_PREFIX "$ENV{QT_ZEPHYR_PREFIX}" CACHE PATH "Qt 6 install root")
 
+# Stage 1 was compiled with the toolchain's <stdint.h>; with Zephyr's
+# (CONFIG_ENFORCE_ZEPHYR_STDINT) the C++ names of Qt functions that take
+# int64_t or int32_t, std::chrono durations among them, differ between Qt and
+# the application. The module Kconfig turns the option off; this catches a
+# configuration that turns it back on.
+if(CONFIG_ENFORCE_ZEPHYR_STDINT)
+    message(FATAL_ERROR
+        "qt-zephyr-port: CONFIG_ENFORCE_ZEPHYR_STDINT=y gives the application "
+        "other int64_t/int32_t types than the Qt archives were built with, so "
+        "calls such as QTimer::singleShot(std::chrono::...) do not link. Remove "
+        "it from the configuration (Qt builds default to n).")
+endif()
+
 # Stage 1's Cortex-M7 build of Qt6 was compiled with -fno-short-enums
 # so QCborValue::Type and QJsonValue::Type stay 4-byte; without this
 # the Zephyr app TUs (which inherit -fshort-enums from the ARM EABI
@@ -115,6 +128,46 @@ file(STRINGS "${QT_QTBASE_SOURCE}/src/corelib/kernel/qeventdispatcher_zephyr.cpp
      _qz_moc_included REGEX "^#include \"moc_qeventdispatcher_zephyr_p\\.cpp\"")
 if(NOT _qz_moc_included)
     target_sources(app PRIVATE "${_qz_moc_dir}/moc_qeventdispatcher_zephyr_p.cpp")
+endif()
+
+# Threads (CONFIG_QT_THREAD, Kconfig): the Qt of QT_ZEPHYR_PREFIX and the
+# configuration must agree, or QThread is missing or Qt's mutexes run without
+# the POSIX objects behind them.
+file(STRINGS "${QT_ZEPHYR_PREFIX}/include/QtCore/qconfig.h" _qz_thread_feature
+     REGEX "^#define QT_FEATURE_thread 1")
+if(_qz_thread_feature AND NOT CONFIG_QT_THREAD)
+    message(FATAL_ERROR "qt-zephyr-port: ${QT_ZEPHYR_PREFIX} was built with "
+        "FEATURE_thread=ON; set CONFIG_QT_THREAD=y.")
+elseif(CONFIG_QT_THREAD AND NOT _qz_thread_feature)
+    message(FATAL_ERROR "qt-zephyr-port: CONFIG_QT_THREAD=y, but ${QT_ZEPHYR_PREFIX} "
+        "was built without threads (build-qt-zephyr-rpi4.sh: WITH_THREADS=1).")
+endif()
+if(CONFIG_QT_THREAD)
+    # The Kconfig raises both pools to 128; an application may lower them.
+    foreach(_qz_pool CONFIG_MAX_PTHREAD_COND_COUNT CONFIG_MAX_PTHREAD_MUTEX_COUNT)
+        if(${_qz_pool} LESS 64)
+            message(FATAL_ERROR "qt-zephyr-port: ${_qz_pool}=${${_qz_pool}} is too "
+                "small for a Qt with threads (QReadWriteLock alone takes 32 "
+                "condition variables and 16 mutexes); use 64 or more.")
+        endif()
+    endforeach()
+    # QThread on k_threads needs <zephyr/kernel.h>, so it is built here, like
+    # the event dispatcher. Stage 1 compiled QMutex and QWaitCondition against
+    # stand-ins for <pthread.h> and <semaphore.h>; the ABI check compares them
+    # with this Zephyr's.
+    target_sources(app PRIVATE
+        "${QT_QTBASE_SOURCE}/src/corelib/thread/qthread_zephyr.cpp"
+        "${CMAKE_CURRENT_LIST_DIR}/../src/qzephyr_thread_abi_check.c"
+    )
+    # libstdc++ on C11 threads includes Zephyr's <threads.h>, which is
+    # written for C: g++ has no _Noreturn, and its `#define thread_local
+    # _Thread_local` (C++ has the keyword, not a macro) breaks every later
+    # thread_local, picolibc's errno among them. Defining thread_local as
+    # itself keeps the header from defining it.
+    zephyr_compile_options(
+        "$<$<COMPILE_LANGUAGE:CXX>:-D_Noreturn=__attribute__((__noreturn__))>"
+        "$<$<COMPILE_LANGUAGE:CXX>:-Dthread_local=thread_local>"
+    )
 endif()
 
 # Idle keep-alive thread (src/qzephyr_keepalive.c): prevents the silent
