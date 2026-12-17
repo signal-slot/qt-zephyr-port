@@ -1,11 +1,13 @@
 #!/bin/bash
-# check.sh: the gate of this repository. A change passes when Qt builds for
-# Zephyr's native_sim with it and examples/quick-min and examples/widgets-min
-# draw what they should.
+# check.sh: the gate of this repository. A change passes when Qt, Qt Quick 3D
+# included, builds for Zephyr's native_sim with it and examples/quick-min and
+# examples/widgets-min draw what they should.
 #
-#   tools/check.sh            every step, in order
+#   tools/check.sh            every step of the gate, in order
 #   tools/check.sh <step>     one step: sources, host, configure, build,
 #                             stage1, native-sim
+#   tools/check.sh threads    not part of the gate: QThread on QEMU (see
+#                             below). tools/replay runs it after the gate.
 #
 # The steps exist because a full Stage 1 takes about 15 minutes on 8 cores,
 # more than one command of an unattended agent may take. Each step is safe to
@@ -29,6 +31,22 @@
 #               cores); once the build is complete it returns at once.
 #   stage1      build what is left, install
 #   native-sim  Stage 2, run under Xvfb, compare pixels (check-native-sim.sh)
+#   threads     the toolchain with C11 threads (tools/toolchain-threads,
+#               built once and kept, like the host Qt), Stage 1 for AArch64
+#               with threads (build-qt-zephyr-rpi4.sh WITH_THREADS=1) and
+#               examples/qthread-min on QEMU, THREAD_RUNS times
+#               (check-qemu-threads.sh). About 35 minutes, in one command:
+#               too long for a command of an agent. native_sim builds Qt
+#               without threads and links against glibc, so a change that
+#               breaks QThread, or uses a function Zephyr's POSIX layer does
+#               not have, passes the gate (2026-12-16: QLockFile's openat()
+#               on dev). Needs qemu-system-aarch64. A branch whose qtbase
+#               has no QThread for Zephyr (6.8) is not checked, and the
+#               step says so.
+#
+# Qt Quick 3D (qtquick3d and the qtquicktimeline it needs) is built in Stage
+# 1: its fork is replayed with the others, and nothing else builds it.
+# native_sim has no OpenGL, so no example draws with it.
 #
 # Environment:
 #   Q6Z_WORK       directory for sources, build trees and the install
@@ -50,6 +68,7 @@
 #                  /opt/qt-host if it can write there, else $Q6Z_WORK/qt-host)
 #   ZEPHYR_BASE    Zephyr sources
 #   BUILD_SLICE_SECS  how long one `build` step may run (default 420)
+#   THREAD_RUNS    runs of the QEMU test in the threads step (default 10)
 
 set -u
 
@@ -59,7 +78,9 @@ LAYER="$(dirname "$HERE")"
 : "${ZEPHYR_BASE:?set ZEPHYR_BASE to the Zephyr sources}"
 QT_BRANCH="${QT_BRANCH:-dev}"
 SUPER_URL=https://github.com/signal-slot/qt6-for-zephyr.git
-SUBMODULES="qtbase qtdeclarative qtshadertools qtsvg"
+SUBMODULES="qtbase qtdeclarative qtshadertools qtsvg qtquicktimeline qtquick3d"
+# The modules Stage 1 builds (build-qt-zephyr-native-sim.sh, QT_SUBMODULES).
+STAGE1_MODULES="qtbase;qtdeclarative;qtsvg;qtshadertools;qtquicktimeline;qtquick3d"
 mkdir -p "$Q6Z_WORK" || exit 2
 own_sources=1
 [ -n "${QT_SOURCE_DIR:-}" ] && own_sources=0
@@ -90,8 +111,9 @@ module_dir() { # <submodule>
     done
 }
 
-# The modules whose tools a Stage 1 runs on the host.
-HOST_MODULES="qtbase qtshadertools qtdeclarative"
+# The modules whose tools a Stage 1 runs on the host (Qt Quick 3D: balsam,
+# shadergen, ...).
+HOST_MODULES="qtbase qtshadertools qtdeclarative qtquicktimeline qtquick3d"
 
 # How the host Qt is configured. Stage 1 takes only its tools (moc, rcc,
 # uic, syncqt, qsb, qmlcachegen, qmltyperegistrar, ...) and their CMake
@@ -102,7 +124,7 @@ HOST_MODULES="qtbase qtshadertools qtdeclarative"
 HOST_CONFIGURE="-release -unity-build -nomake examples -nomake tests
     -no-feature-xcb -no-feature-vulkan
     -no-feature-sql -no-feature-testlib -no-feature-network -no-feature-dbus
-    -no-feature-printsupport
+    -no-feature-printsupport -no-feature-quick3d-assimp
     -no-feature-quickcontrols2-fusion -no-feature-quickcontrols2-imagine
     -no-feature-quickcontrols2-material -no-feature-quickcontrols2-universal
     -no-feature-quickcontrols2-fluentwinui3 -no-feature-quickcontrols2-macos
@@ -217,7 +239,7 @@ step_host_all() {
 
 step_configure() {
     host_qt
-    PREFIX="$PREFIX" BUILD_DIR="$BUILD_DIR" CONFIGURE_ONLY=1 \
+    PREFIX="$PREFIX" BUILD_DIR="$BUILD_DIR" CONFIGURE_ONLY=1 QT_SUBMODULES="$STAGE1_MODULES" \
         logged "$Q6Z_WORK/configure.log" bash "$LAYER/build-qt-zephyr-native-sim.sh"
     say "configure: ok (host Qt: $QT_HOST_PATH)"
 }
@@ -249,6 +271,53 @@ step_native_sim() {
     QT_ZEPHYR_PREFIX="$PREFIX" BUILD_DIR="$Q6Z_WORK/check" bash "$HERE/check-native-sim.sh"
 }
 
+# The toolchain with C11 threads, kept like the host Qt: under the host root,
+# one per state of tools/toolchain-threads.
+threads_toolchain() {
+    local root key dir
+    key=$(cd "$LAYER/tools/toolchain-threads" && find . -type f | sort | xargs sha1sum | sha1sum | cut -c1-12)
+    root="${QT_HOST_ROOT:-}"
+    if [ -z "$root" ]; then
+        root=/opt/qt-host
+        [ -w "$root" ] || root="$Q6Z_WORK/qt-host"
+    fi
+    dir="$root/zephyr-sdk-c11-threads-$key"
+    if [ ! -e "$dir/.done" ]; then
+        mkdir -p "$root" || die "threads: cannot make $root"
+        OUT="$dir" logged "$Q6Z_WORK/threads-toolchain.log" bash "$LAYER/tools/toolchain-threads/build.sh"
+        rm -rf "$dir.build"
+        touch "$dir/.done"
+    fi
+    echo "$dir"
+}
+
+step_threads() {
+    # A branch the QThread support of the port was not picked to (6.8).
+    if [ ! -e "$QT_SOURCE_DIR/qtbase/src/corelib/thread/qthread_zephyr.cpp" ]; then
+        say "threads: not checked: this qtbase has no QThread for Zephyr (src/corelib/thread/qthread_zephyr.cpp)"
+        return 0
+    fi
+    host_qt
+    local sdk tp="$Q6Z_WORK/threads-prefix" tb="$Q6Z_WORK/threads-build"
+    : "${ZEPHYR_SDK_INSTALL_DIR:?set ZEPHYR_SDK_INSTALL_DIR to the Zephyr SDK 1.0.1}"
+    # The gate's Stage 1 build tree is not needed once it is installed
+    # (native-sim reads $PREFIX), and with Qt Quick 3D it is about 35 GB,
+    # as the AArch64 one is: both did not fit on an 80 GB machine
+    # (2026-12-17). A later gate step builds it again.
+    rm -rf "$BUILD_DIR"
+    sdk="$(threads_toolchain)" || exit 1
+    say "threads: toolchain $sdk"
+    rm -rf "$tp" "$tb"
+    ZEPHYR_SDK_INSTALL_DIR="$sdk" PREFIX="$tp" BUILD_DIR="$tb" WITH_THREADS=1 \
+        logged "$Q6Z_WORK/threads-stage1.log" bash "$LAYER/build-qt-zephyr-rpi4.sh"
+    rm -rf "$tb"
+    say "threads: Stage 1 for AArch64 ok ($(find "$tp/lib" -maxdepth 1 -name '*.a' | wc -l) static libraries)"
+    rm -rf "$Q6Z_WORK/qemu"
+    QT_ZEPHYR_PREFIX="$tp" ZEPHYR_SDK_INSTALL_DIR="$sdk" BUILD_DIR="$Q6Z_WORK/qemu" RUNS="${THREAD_RUNS:-10}" \
+        bash "$HERE/check-qemu-threads.sh" || die "threads: QEMU (logs: $Q6Z_WORK/qemu)"
+    rm -rf "$tp" "$Q6Z_WORK/qemu"
+}
+
 case "${1:-all}" in
     sources)    step_sources ;;
     host)       step_host ;;
@@ -256,6 +325,7 @@ case "${1:-all}" in
     build)      step_build ;;
     stage1)     step_stage1 ;;
     native-sim) step_native_sim ;;
+    threads)    step_threads ;;
     all)        step_sources && step_host_all && step_configure && step_stage1 && step_native_sim ;;
-    *)          echo "usage: check.sh [sources|host|configure|build|stage1|native-sim]" >&2; exit 2 ;;
+    *)          echo "usage: check.sh [sources|host|configure|build|stage1|native-sim|threads]" >&2; exit 2 ;;
 esac

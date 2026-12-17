@@ -45,8 +45,9 @@
 #      commits, put on the target.
 #   2. qt6-for-zephyr: upstream qt5 at the target plus one commit that points
 #      the four modules at the forks.
-#   3. Check with tools/check.sh (Qt builds for native_sim, the examples draw
-#      what they should).
+#   3. Check with tools/check.sh: its gate (Qt, Qt Quick 3D included, builds
+#      for native_sim, the examples draw what they should), then its threads
+#      step (Qt with threads for AArch64, QThread on QEMU).
 #   4. Push (PUSH=1), the forks first.
 #
 # A release with <from> (replay.sh 6.12.1 6.12.0) is for trying the script:
@@ -112,8 +113,8 @@ ON_PINS=0
 case "$T" in dev) MOD_BRANCH=dev ;; *.*.*) MOD_BRANCH="${T%.*}" ;; *) MOD_BRANCH="$T" ;; esac
 W="$Q6Z_WORK/replay"
 FORKS="qtbase qtdeclarative qtquick3d qtshadertools"
-# The modules the check builds from the forks (Qt Quick 3D is not in it).
-CHECKED="qtbase qtdeclarative qtshadertools"
+# The modules the check builds from the forks: all of them.
+CHECKED="$FORKS"
 ORG=signal-slot
 ORIGIN_BASE="${ORIGIN_BASE:-https://github.com/$ORG}"
 PUSH_BASE="${PUSH_BASE:-git@github.com:$ORG}"
@@ -302,8 +303,10 @@ $m: $(git -C "$W/$m.git" rev-parse --short=10 "new/$t") ($(git -C "$W/$m.git" re
 # ---- step 3: check -----------------------------------------------------------
 check() {
     local t="$T" wt="$W/wt-super" m cw="$W/check"
-    git -C "$wt" submodule update -q --init --depth 1 qtsvg > "$W/check.log" 2>&1 \
-        || { FAILED[super]="check: cannot fetch qtsvg (log: $W/check.log)"; return; }
+    # The modules the check builds that are not forks: at the commits
+    # upstream qt5 pins.
+    git -C "$wt" submodule update -q --init --depth 1 qtsvg qtquicktimeline > "$W/check.log" 2>&1 \
+        || { FAILED[super]="check: cannot fetch qtsvg and qtquicktimeline (log: $W/check.log)"; return; }
     for m in $CHECKED; do
         git -C "$W/$m.git" worktree remove --force "$wt/$m" 2> /dev/null
         git -C "$W/$m.git" worktree prune
@@ -313,10 +316,12 @@ check() {
     done
     # check.sh builds the host Qt from these same sources (its host step).
     rm -rf "$cw"
-    if Q6Z_WORK="$cw" QT_SOURCE_DIR="$wt" BUILD_SLICE_SECS=86400 bash "$LAYER/tools/check.sh" >> "$W/check.log" 2>&1; then
-        report "check $t: PASS"
-    else
+    if ! Q6Z_WORK="$cw" QT_SOURCE_DIR="$wt" BUILD_SLICE_SECS=86400 bash "$LAYER/tools/check.sh" >> "$W/check.log" 2>&1; then
         FAILED[super]="check failed: $(grep -m1 'FAIL' "$W/check.log" | cut -c1-160) (log: $W/check.log)"
+    elif ! Q6Z_WORK="$cw" QT_SOURCE_DIR="$wt" bash "$LAYER/tools/check.sh" threads >> "$W/check.log" 2>&1; then
+        FAILED[super]="check (threads) failed: $(grep -m1 'FAIL' "$W/check.log" | cut -c1-160) (log: $W/check.log)"
+    else
+        report "check $t: PASS (native_sim with Qt Quick 3D; QThread on QEMU)"
     fi
     rm -rf "$cw/build" "$cw/check"
 }
