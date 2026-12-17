@@ -260,7 +260,7 @@ config QT_OPENGL
 
 choice QT_DISPLAY_GLUE
 	prompt "Display glue for the qzephyr QPA"
-	default QT_DISPLAY_AM62P_DSS if SAFEUI_DSS_AM62P
+	default QT_DISPLAY_AM62P_DSS if YAKOGL_DRV_DSS_AM62P
 	default QT_DISPLAY_IMX8MP if SAFEUI_DISPLAY_IMX8MP
 	default QT_DISPLAY_ZEPHYR_API
 	depends on QT_GUI
@@ -272,11 +272,11 @@ config QT_DISPLAY_ZEPHYR_API
 	  display_write() (RT1170 LCDIF + PXP, any CONFIG_DISPLAY driver).
 
 config QT_DISPLAY_AM62P_DSS
-	bool "SafeUI AM62P DSS application plane (scan-out buffers + flips)"
-	depends on SAFEUI_DSS_AM62P
+	bool "AM62P DSS application plane (scan-out buffers + flips)"
+	depends on YAKOGL_DRV_DSS_AM62P
 	help
-	  The Toradex Verdin AM62P through the SafeUI DSS/DSI/SN65DSI83
-	  drivers (slint-safe-ui-zephyr-verdin-am62p): Qt owns
+	  The Toradex Verdin AM62P through the DSS/DSI/SN65DSI83 drivers of
+	  YakoGL's driver tree (yakogl/driver): Qt owns
 	  QT_SCANOUT_BUFFERS XRGB8888 buffers of QT_DSS_WIDTH x
 	  QT_DSS_HEIGHT in the image and points the DSS application plane
 	  at the one holding the latest frame.  QPainter frames are copied

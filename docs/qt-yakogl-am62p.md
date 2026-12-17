@@ -2,7 +2,7 @@
 
 How Qt Quick renders on the PowerVR BXS-4-64 of the TI AM62P (Toradex Verdin
 AM62P) under Zephyr, through YakoGL, the OS-less OpenGL ES 2.0 + EGL library of
-`github.com/signal-slot/yakogl` (a submodule of `powervr-bxs-am62p`, the GPU
+`github.com/signal-slot/yakogl` (whose `driver/` tree, formerly `powervr-bxs-am62p`, holds the GPU
 driver repository).  The RT1170 port (`build-qt-zephyr-rt1170.sh`, raster only)
 is unchanged; this is the second board, and the first with a GPU.
 
@@ -19,7 +19,7 @@ is unchanged; this is the second board, and the first with a GPU.
 ```sh
 ZEPHYR_SDK_INSTALL_DIR=... ZEPHYR_BASE=... QT_HOST_PATH=... \
 QT_SOURCE_DIR=/path/to/qt6-for-zephyr \
-YAKOGL_DIR=/path/to/powervr-bxs-am62p/yakogl ./build-qt-zephyr-am62p.sh
+YAKOGL_DIR=/path/to/yakogl ./build-qt-zephyr-am62p.sh
 ```
 
 Differences from the RT1170 script: `aarch64-zephyr-elf` (gcc 14, **picolibc**:
@@ -42,15 +42,20 @@ same stand-in SDK so `find_package(Qt6 COMPONENTS Gui)` resolves the exported
 export QT_ZEPHYR_PREFIX=$HOME/qt-zephyr-am62p
 west build -p always -b verdin_am62p/am62p54/a53 -d build/qt \
     <qt-zephyr-port>/qt-app -- \
-    -DZEPHYR_EXTRA_MODULES="<safeui>;<powervr-bxs-am62p>;<powervr-bxs-am62p>/yakogl;<qt-zephyr-port>" \
+    -DZEPHYR_EXTRA_MODULES="<yakogl>/driver;<yakogl>;<qt-zephyr-port>" \
     -DQT_SOURCE_DIR=/path/to/qt6-for-zephyr \
     -DQT_APP_DIR=/path/to/a/qt-app
-BOARD_HOST=torizon@<board> <powervr-bxs-am62p>/tools/kexec-zephyr/kexec_run.sh build/qt/zephyr/zephyr.bin
+BOARD_HOST=torizon@<board> <yakogl>/driver/tools/kexec-zephyr/kexec_run.sh build/qt/zephyr/zephyr.bin
 ```
 
-`<safeui>` is `slint-safe-ui-zephyr-verdin-am62p` (the board, SoC, DSS/DSI/
-SN65DSI83 drivers); the GPU driver and YakoGL are `CONFIG_SAFEUI_GPU_PVR` /
-`CONFIG_YAKOGL`.  `qt-app/boards/verdin_am62p_am62p54_a53.{conf,overlay}` set
+`tools/west-build-am62p.sh` runs the `west build` above. Zephyr is the
+revision yakogl's `west.yml` pins (af17c0c8, 4.4.99), in a workspace made
+from that manifest. `<yakogl>/driver` has the board, the SoC, the
+DSS/DSI/SN65DSI83 drivers and the GPU driver (`CONFIG_YAKOGL_DRV_GPU_PVR`);
+`<yakogl>` is the GL library (`CONFIG_YAKOGL`). The GPU driver needs Rust and
+the PowerVR firmware (`pvr_fw_blob.h`, never committed), as yakogl's own
+samples do. Until 2026-09-22 the board and the drivers were in
+`slint-safe-ui-zephyr-verdin-am62p` and `powervr-bxs-am62p`.  `qt-app/boards/verdin_am62p_am62p54_a53.{conf,overlay}` set
 picolibc, the GPU, the display glue, the memory budget and the same init-order
 and watchdog settings as the GPU driver's `gl_slint` sample.  The inherited RTI
 watchdog feed is **bounded** (`CONFIG_SOC_AM62PX_A53_FEED_INHERITED_WDT_SECONDS`)
