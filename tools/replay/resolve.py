@@ -26,6 +26,16 @@ def rule(path, ours, theirs):
             and t.count('defined(QT_LOCKFILE_AT_FILE_FUNCTIONS)') == 1 and o.count('defined(AT_FDCWD)') == 1 \
             and 'fstatat' in o.lower() and 'fstatat' in t.lower():
         return ours.replace('defined(AT_FDCWD)', 'defined(QT_LOCKFILE_AT_FILE_FUNCTIONS)')
+    # 6.8: upstream f1ee14ddea (VxWorks time zones, in v6.8.6) excludes VxWorks on the line where
+    # the port excludes Zephyr. Both are kept, in the order 6.12 and dev have them.
+    if path.endswith('qtimezone.cpp') and t.strip() == '#elif defined(Q_OS_UNIX) && !defined(Q_OS_ZEPHYR)' \
+            and o.startswith('#elif defined(Q_OS_UNIX) && ') and '\n' not in o and 'ZEPHYR' not in o:
+        return o + ' && !defined(Q_OS_ZEPHYR)\n'
+    # 6.8: upstream put a qml_debug block just above the UNIX sources; upstream's lines are kept and
+    # the port's condition goes on its last line.
+    if path.endswith('src/qml/CMakeLists.txt') and t.strip() == 'qt_internal_extend_target(Qml CONDITION UNIX OR ' + Z \
+            and o.endswith('\nqt_internal_extend_target(Qml CONDITION UNIX') and Z not in o:
+        return o + ' OR ' + Z + '\n'
     if path.endswith('corelib/CMakeLists.txt'):
         if 'qlocale' not in t and 'OR ' + Z in t and 'NOT WASM' in t:
             if o == 'qt_internal_extend_target(Core CONDITION UNIX AND NOT APPLE AND NOT WASM AND NOT ANDROID':
