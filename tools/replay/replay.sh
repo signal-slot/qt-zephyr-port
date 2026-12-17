@@ -320,6 +320,9 @@ check() {
         FAILED[super]="check failed: $(grep -m1 'FAIL' "$W/check.log" | cut -c1-160) (log: $W/check.log)"
     elif ! Q6Z_WORK="$cw" QT_SOURCE_DIR="$wt" bash "$LAYER/tools/check.sh" threads >> "$W/check.log" 2>&1; then
         FAILED[super]="check (threads) failed: $(grep -m1 'FAIL' "$W/check.log" | cut -c1-160) (log: $W/check.log)"
+    elif grep -q 'threads: not checked' "$W/check.log"; then
+        # check.sh says so for a qtbase without QThread for Zephyr (6.8).
+        report "check $t: PASS (native_sim with Qt Quick 3D; QThread not checked: this qtbase has none)"
     else
         report "check $t: PASS (native_sim with Qt Quick 3D; QThread on QEMU)"
     fi
