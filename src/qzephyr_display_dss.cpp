@@ -1,6 +1,6 @@
-// Stage 2 display glue for the Toradex Verdin AM62P: the SafeUI AM62P
-// DSS driver's application plane (slint-safe-ui-zephyr-verdin-am62p,
-// <safeui/am62p_dss.h>), which the DSI panel scans out.
+// Stage 2 display glue for the Toradex Verdin AM62P: the application plane
+// of the AM62P DSS driver in YakoGL's driver tree (yakogl/driver,
+// <yakogl_drv/am62p_dss.h>), which the DSI panel scans out.
 //
 // Qt owns CONFIG_QT_SCANOUT_BUFFERS full-panel XRGB8888 buffers in the
 // image (.noinit) and flips the application plane to whichever one holds
@@ -25,7 +25,7 @@
 #include <zephyr/cache.h>
 #include <zephyr/logging/log.h>
 extern "C" {
-#include <safeui/am62p_dss.h>   // a C header without extern "C" guards
+#include <yakogl_drv/am62p_dss.h>   // a C header without extern "C" guards
 }
 #include <EGL/eglplatform.h>   // struct gles_native_window, GLES_NATIVE_FORMAT_* (YakoGL)
 #ifdef CONFIG_QT_DEBUG_LOG
