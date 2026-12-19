@@ -40,9 +40,10 @@ same stand-in SDK so `find_package(Qt6 COMPONENTS Gui)` resolves the exported
 
 ```sh
 export QT_ZEPHYR_PREFIX=$HOME/qt-zephyr-am62p
+MODULES="$(bash <yakogl>/tools/cts/zephyr-modules.sh <workspace>);<qt-zephyr-port>"
 west build -p always -b verdin_am62p/am62p54/a53 -d build/qt \
     <qt-zephyr-port>/qt-app -- \
-    -DZEPHYR_EXTRA_MODULES="<yakogl>/driver;<yakogl>;<qt-zephyr-port>" \
+    -DZEPHYR_MODULES="$MODULES" \
     -DQT_SOURCE_DIR=/path/to/qt6-for-zephyr \
     -DQT_APP_DIR=/path/to/a/qt-app
 BOARD_HOST=torizon@<board> <yakogl>/driver/tools/kexec-zephyr/kexec_run.sh build/qt/zephyr/zephyr.bin
@@ -50,7 +51,10 @@ BOARD_HOST=torizon@<board> <yakogl>/driver/tools/kexec-zephyr/kexec_run.sh build
 
 `tools/west-build-am62p.sh` runs the `west build` above. Zephyr is the
 revision yakogl's `west.yml` pins (af17c0c8, 4.4.99), in a workspace made
-from that manifest. `<yakogl>/driver` has the board, the SoC, the
+from that manifest. The whole module list is given (`ZEPHYR_MODULES`, from
+yakogl's `tools/cts/zephyr-modules.sh`), as yakogl's samples do: a workspace
+whose manifest is the old SafeUI platform has a `verdin_am62p` board of its
+own, and Zephyr then stops with "defined multiple times". `<yakogl>/driver` has the board, the SoC, the
 DSS/DSI/SN65DSI83 drivers and the GPU driver (`CONFIG_YAKOGL_DRV_GPU_PVR`);
 `<yakogl>` is the GL library (`CONFIG_YAKOGL`). The GPU driver needs Rust and
 the PowerVR firmware (`pvr_fw_blob.h`, never committed), as yakogl's own
