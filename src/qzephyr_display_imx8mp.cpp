@@ -1,9 +1,9 @@
 // Display glue for the i.MX8M Plus boards (Toradex Verdin iMX8M Plus, Atmark
-// Armadillo-X2): the GPU driver repository's imx8mp_display, which either owns
+// Armadillo-X2): imx8mp_display of YakoGL's driver tree, which either owns
 // the Verdin's LCDIF -> MIPI DSIM -> SN65DSI84 chain (bringing it up from cold
 // when nothing is scanning) or adopts an LCDIF the previous kernel left
 // running (the X2's LCDIF3 -> HDMI). The A53 image drives the panel directly;
-// the SafeUI Cortex-M7 is not involved.
+// the Cortex-M7 is not involved.
 //
 // The i.MX8MP sibling of qzephyr_display_dss.cpp, with the same QPA hooks, so
 // the qzephyr platform plugin needs no change:
