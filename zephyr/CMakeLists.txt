@@ -247,9 +247,9 @@ if(CONFIG_QT_GUI)
             "${ZEPHYR_YAKOGL_MODULE_DIR}/src/osal"
         )
     elseif(CONFIG_QT_DISPLAY_IMX8MP)
-        # imx8mp_display.h comes from the GPU driver's Zephyr module, which
-        # puts driver/src/display on the include path when it builds the
-        # display library.
+        # imx8mp_display.h comes from YakoGL's driver module, which puts
+        # driver/src/display on the include path when it builds the display
+        # library (CONFIG_YAKOGL_DRV_DISPLAY_IMX8MP).
         target_sources(app PRIVATE
             "${CMAKE_CURRENT_LIST_DIR}/../src/qzephyr_display_imx8mp.cpp"
         )

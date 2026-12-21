@@ -261,7 +261,7 @@ config QT_OPENGL
 choice QT_DISPLAY_GLUE
 	prompt "Display glue for the qzephyr QPA"
 	default QT_DISPLAY_AM62P_DSS if YAKOGL_DRV_DSS_AM62P
-	default QT_DISPLAY_IMX8MP if SAFEUI_DISPLAY_IMX8MP
+	default QT_DISPLAY_IMX8MP if YAKOGL_DRV_DISPLAY_IMX8MP
 	default QT_DISPLAY_ZEPHYR_API
 	depends on QT_GUI
 
@@ -284,16 +284,17 @@ config QT_DISPLAY_AM62P_DSS
 	  into them by the GPU.
 
 config QT_DISPLAY_IMX8MP
-	bool "i.MX8M Plus LCDIF through the GPU driver's imx8mp_display"
-	depends on SAFEUI_DISPLAY_IMX8MP
+	bool "i.MX8M Plus LCDIF through imx8mp_display of YakoGL's driver tree"
+	depends on YAKOGL_DRV_DISPLAY_IMX8MP
 	help
 	  The Verdin iMX8M Plus (LCDIF -> MIPI DSIM -> SN65DSI84, brought up
 	  from cold or adopted) and the Armadillo-X2 (LCDIF3 -> HDMI,
-	  adopted), through the YakoGL driver repository's imx8mp_display:
+	  adopted), through imx8mp_display of YakoGL's driver tree
+	  (yakogl/driver):
 	  Qt owns QT_SCANOUT_BUFFERS XRGB8888 buffers of QT_IMX8MP_WIDTH x
 	  QT_IMX8MP_HEIGHT in the image and flips the LCDIF to the one
 	  holding the latest frame, each flip waiting for the LCDIF to latch
-	  it. The A53 drives the panel directly; the SafeUI M7 is not used.
+	  it. The A53 drives the panel directly; the Cortex-M7 is not used.
 
 config QT_DISPLAY_RPI4_V3D
 	bool "Raspberry Pi 4: the firmware framebuffer, flipped by pan (with YakoGL's V3D)"

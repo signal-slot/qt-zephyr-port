@@ -1,0 +1,31 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/*
+ * Atmark Techno Armadillo-X2 (the board definition of yakogl/driver:
+ * boards/atmark/armadillo_x2). Two changes to the board's own nodes, the
+ * same as YakoGL's examples make
+ * (yakogl/driver/zephyr/lib/board/imx8mp/app_armadillo_x2.overlay).
+ *
+ * GPU carve-out: 224 MiB instead of the board's 128 MiB, for Qt Quick 3D's
+ * textures, shadow maps and render targets. The GC's MMU has 64 slave
+ * tables of 4 MiB each (STLB_COUNT in yakogl/driver/rust/src/gpu/vivante):
+ * the identity map of the carve-out and the imported scan-out buffers share
+ * them. 224 MiB takes 56; the three 1920x1080 XRGB8888 buffers
+ * (CONFIG_QT_SCANOUT_BUFFERS) take 6 more. YakoGL's examples use 240 MiB
+ * (60 tables), which leaves room for two buffers only: on the board the
+ * third import failed with "mmu: out of slave tables" (2026-12-21). It
+ * stays inside the 256 MiB at 0x80000000 that the board's map gives the GPU
+ * (no-map for Linux) and is 4 MiB aligned below 4 GiB as the MMU needs.
+ *
+ * Display: the HDMI sink is a 1920x1080 capture device. The adopt driver
+ * takes the running mode, checks it against these two properties and
+ * refuses another one, so they say what runs (CONFIG_QT_IMX8MP_WIDTH and
+ * _HEIGHT must match).
+ */
+&gpu_carveout {
+	reg = <0x80000000 0x0e000000>;
+};
+
+&display0 {
+	hactive = <1920>;
+	vactive = <1080>;
+};
