@@ -75,8 +75,9 @@ sources, and keeps it for the next run with the same sources. It is the gate
 a change must pass, and it has steps (`sources`, `host`, `configure`,
 `build`, `stage1`, `native-sim`) for callers that may not run one command
 for 15 minutes. For a change in a Qt fork,
-`QT_MODULE_DIRS="qtbase=/path/to/checkout"` puts that checkout in the place
-of the submodule.
+`QT_MODULE_DIRS="qtbase=/path/to/checkout"` copies that checkout, with what
+is not committed yet, into the place of the submodule; run `sources` again
+after a change.
 
 `tools/check-native-sim.sh` builds two examples, `examples/quick-min` (Qt
 Quick) and `examples/widgets-min` (Qt Widgets, QPainter), runs each under a

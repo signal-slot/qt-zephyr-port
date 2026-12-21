@@ -59,10 +59,14 @@
 #   QT_SOURCE_DIR  use this qt6-for-zephyr checkout as it is; `sources` then
 #                  does nothing
 #   QT_MODULE_DIRS for a change in a Qt fork: "qtbase=/path/to/checkout", or
-#                  several, separated by spaces. `sources` puts a symbolic
-#                  link to each checkout in the place of that submodule, so
-#                  the build sees the checkout as it is, with what is not
-#                  committed yet.
+#                  several, separated by spaces. `sources` copies each
+#                  checkout into the place of that submodule, as it is, with
+#                  what is not committed yet; run `sources` again after a
+#                  change. Not a symbolic link: qtbase's configure follows
+#                  it and then finds the top level of the sources in the
+#                  link's target, without the other modules (2026-12-21:
+#                  "Enabling/Disabling unknown feature 'quick3d-assimp'" in
+#                  the host step, since Qt Quick 3D is built).
 #   QT_HOST_PATH   a host Qt to use instead of the one the host step builds
 #   QT_HOST_ROOT   where the host step keeps what it built (default:
 #                  /opt/qt-host if it can write there, else $Q6Z_WORK/qt-host)
@@ -181,8 +185,9 @@ step_sources() {
     for m in $SUBMODULES; do
         dir="$(module_dir "$m")"
         if [ -z "$dir" ]; then
-            # A link left by an earlier run with QT_MODULE_DIRS.
+            # A link or a copy left by an earlier run with QT_MODULE_DIRS.
             [ -L "$QT_SOURCE_DIR/$m" ] && rm "$QT_SOURCE_DIR/$m"
+            [ -e "$QT_SOURCE_DIR/$m/.q6z-copy" ] && rm -rf "${QT_SOURCE_DIR:?}/$m"
             fetch="$fetch $m"
         fi
     done
@@ -192,8 +197,9 @@ step_sources() {
         dir="$(module_dir "$m")"
         [ -n "$dir" ] || continue
         [ -f "$dir/.cmake.conf" ] || die "QT_MODULE_DIRS: $dir is not a checkout of $m"
-        rm -rf "${QT_SOURCE_DIR:?}/$m" && ln -s "$(cd "$dir" && pwd)" "$QT_SOURCE_DIR/$m" \
-            || die "QT_MODULE_DIRS: cannot link $m"
+        rm -rf "${QT_SOURCE_DIR:?}/$m" && cp -a "$(cd "$dir" && pwd)/." "$QT_SOURCE_DIR/$m/" \
+            && echo "$dir" > "$QT_SOURCE_DIR/$m/.q6z-copy" \
+            || die "QT_MODULE_DIRS: cannot copy $dir to $QT_SOURCE_DIR/$m"
         linked="$linked, $m is $dir"
     done
     say "sources: qt6-for-zephyr $QT_BRANCH $(git -C "$QT_SOURCE_DIR" rev-parse --short HEAD), qtbase $(git -C "$QT_SOURCE_DIR/qtbase" rev-parse --short HEAD)$linked"
