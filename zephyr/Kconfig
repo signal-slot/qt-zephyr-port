@@ -357,6 +357,30 @@ config QT_RPI4_HEIGHT
 	  Keep equal to fb0's height in boards/rpi_4b_bcm2711.overlay.
 	depends on QT_DISPLAY_RPI4_V3D
 
+config QT_RPI4_BOUNDED_RUN
+	bool "Reset the Raspberry Pi 4 back into Linux after a bounded time"
+	depends on QT_DISPLAY_RPI4_V3D
+	help
+	  For an image booted once from Linux with the firmware's tryboot
+	  (YakoGL's tools/board.sh pi4 run): YakoGL's PM watchdog
+	  (driver/zephyr/lib/board/rpi4/rpi_wdog.c, compiled into the app)
+	  is armed at boot and fed for QT_RPI4_BOUNDED_RUN_SECONDS, then the
+	  SoC resets and the next boot is Linux again, also when Qt hangs.
+	  The board has no remote power switch. The runner refuses an image
+	  without the watchdog's "board: PM watchdog resets" line.
+
+	  Off for an image on the SD card's permanent boot: it would reset
+	  the board after the bound.
+
+config QT_RPI4_BOUNDED_RUN_SECONDS
+	int "Seconds after boot during which the watchdog is fed"
+	default 240
+	range 30 3600
+	depends on QT_RPI4_BOUNDED_RUN
+	help
+	  The reset comes up to one watchdog period (10 s) later. tools/board.sh
+	  pi4 waits 420 s for a run by default.
+
 config QT_SCANOUT_BUFFERS
 	int "Scan-out buffers (1: single, 2: double, 3: triple buffering)"
 	default 3
@@ -377,6 +401,16 @@ config QT_RESET_ON_FATAL
 	  the fault dump.  For a board that is entered from another OS (kexec)
 	  and cannot be power-cycled remotely, this is what brings it back
 	  after a crash; the bounded watchdog feed stays as the net for hangs.
+
+config QT_FBDUMP
+	bool "Print thumbnails of presented frames on the console"
+	depends on QT_DISPLAY_RPI4_V3D
+	help
+	  For a board whose screen nobody can see: at the 31st, 301st and
+	  901st present the display glue prints the frame as a thumbnail
+	  about 128 pixels wide ("fbdump <present> <row>:<hex rgb>"), which
+	  tools/fbdump2png.py turns into PNG files. One thumbnail is a few
+	  seconds of console at 115200 baud, during which nothing is drawn.
 
 config QT_DEBUG_LOG
 	bool "Enable Qt Quick / RHI / QPA diagnostics on the console (QSG_INFO)"

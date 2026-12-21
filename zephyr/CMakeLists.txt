@@ -246,6 +246,26 @@ if(CONFIG_QT_GUI)
             "${_qz_rpi4_board}"
             "${ZEPHYR_YAKOGL_MODULE_DIR}/src/osal"
         )
+        if(CONFIG_QT_RPI4_BOUNDED_RUN)
+            # The board layer's PM watchdog alone, with this module's bound
+            # (rpi_wdog.h takes RPI_WDOG_HOLD_S from the compiler).
+            target_sources(app PRIVATE
+                "${_qz_rpi4_board}/rpi_wdog.c"
+                "${CMAKE_CURRENT_LIST_DIR}/../src/qzephyr_rpi4_bounded_run.c"
+            )
+            target_include_directories(app PRIVATE
+                "${ZEPHYR_YAKOGL_MODULE_DIR}/driver/zephyr/lib/board/common"
+            )
+            # Source file properties belong to a directory: TARGET_DIRECTORY
+            # puts this one where app is defined, or app's compile of
+            # rpi_wdog.c never sees it (the image then said "~60 s", the
+            # header's default of 50 s plus one arm).
+            set_source_files_properties("${_qz_rpi4_board}/rpi_wdog.c" TARGET_DIRECTORY app PROPERTIES
+                COMPILE_DEFINITIONS "RPI_WDOG_HOLD_S=${CONFIG_QT_RPI4_BOUNDED_RUN_SECONDS}")
+        endif()
+        if(CONFIG_QT_FBDUMP)
+            target_sources(app PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../src/qzephyr_fbdump.cpp")
+        endif()
     elseif(CONFIG_QT_DISPLAY_IMX8MP)
         # imx8mp_display.h comes from YakoGL's driver module, which puts
         # driver/src/display on the include path when it builds the display

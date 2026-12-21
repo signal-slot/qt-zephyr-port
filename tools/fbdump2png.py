@@ -1,7 +1,13 @@
 #!/usr/bin/env python3
-"""fbdump2png.py <console.log> <out prefix>: the 128x75 frame thumbnails the AM62P
-display glue prints ("fbdump <present> <row>:<hex rgb x128>") as PNG files, and its
-full-resolution crops ("fbcrop <present> <row>:<hex rgb>") as <prefix>-crop-<present>.png."""
+"""fbdump2png.py <console.log> <out prefix>: the frame thumbnails the display glues
+print ("fbdump <present> <row>:<hex rgb>") as PNG files, and the AM62P glue's
+full-resolution crops ("fbcrop <present> <row>:<hex rgb>") as <prefix>-crop-<present>.png.
+
+A thumbnail is as wide as its rows: 128 pixels from the AM62P glue (one of every 8
+of 1024), 114 from the Raspberry Pi 4 glue with CONFIG_QT_FBDUMP (one of every 7 of
+800). It is written 8 times as large, without smoothing. A row that does not have
+the width of the thumbnail's other rows is a line the console garbled, and is left
+out (its pixels stay black)."""
 import re, sys
 from PIL import Image
 log, prefix = sys.argv[1], sys.argv[2]
@@ -19,17 +25,25 @@ for line in open(log, 'rb').read().decode('latin-1').splitlines():
     m = re.match(r'fbdump (\d+) (\d+):([0-9a-f*.0-9]+)\s*$', line.strip())
     if m:
         row = expand(m.group(3))
-        if len(row) == 768:
+        if row and len(row) % 6 == 0:
             frames.setdefault(int(m.group(1)), {})[int(m.group(2))] = row
 for n, rows in sorted(frames.items()):
-    img = Image.new('RGB', (128, 75))
+    # the width most rows have; the others were garbled on the console
+    lengths = [len(r) for r in rows.values()]
+    w = max(set(lengths), key=lengths.count) // 6
+    h = max(rows) + 1
+    img = Image.new('RGB', (w, h))
+    kept = 0
     for y, hexrow in rows.items():
-        for x in range(128):
+        if len(hexrow) != w * 6:
+            continue
+        kept += 1
+        for x in range(w):
             v = int(hexrow[x*6:x*6+6], 16)
             img.putpixel((x, y), (v >> 16, (v >> 8) & 255, v & 255))
     out = '%s-%d.png' % (prefix, n)
-    img.resize((1024, 600), Image.NEAREST).save(out)
-    print(out, len(rows), 'rows')
+    img.resize((w * 8, h * 8), Image.NEAREST).save(out)
+    print(out, kept, 'of', h, 'rows', w, 'wide')
 
 crops = {}
 for line in open(log, 'rb').read().decode('latin-1').splitlines():
