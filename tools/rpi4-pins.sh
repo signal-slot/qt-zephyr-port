@@ -6,7 +6,7 @@
 # nothing else ties a build to a commit.  Set RPI4_ALLOW_UNPINNED=1 to try
 # another commit on purpose: the check then warns instead of stopping.
 
-RPI4_YAKOGL_COMMIT=6e2723ac129828555ad8306de296c0c00650434c
+RPI4_YAKOGL_COMMIT=6b887c9743728025c0bddaca22d56603a3701e08
 RPI4_ZEPHYR_COMMIT=41d10b59730406bbab4ca9f1fbbe9e96aafb4966 # v4.5.0
 
 # rpi4_check_pin <name> <directory> <commit>

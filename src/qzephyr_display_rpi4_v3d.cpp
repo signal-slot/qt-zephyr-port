@@ -64,6 +64,9 @@ extern "C" {
 #include "rpi_mbox.h"          // YakoGL driver/zephyr/lib/board/rpi4
 #include "osal_internal.h"     // YakoGL src/osal: struct osal_zephyr_v3d_init
 }
+#ifdef CONFIG_QT_FBDUMP
+#include "qzephyr_fbdump.h"
+#endif
 
 // printk, not LOG_*: the board's settings do not turn CONFIG_LOG on, and these
 // lines (one at start, one on an error) are what tells a dark screen apart.
@@ -362,8 +365,18 @@ extern "C" bool qzephyr_gl_native_window(int index, struct gles_native_window *o
 
 extern "C" void qzephyr_gl_present(int index)
 {
-    if (s_ready && index >= 0 && index < FB_COUNT)
+    if (s_ready && index >= 0 && index < FB_COUNT) {
+#ifdef CONFIG_QT_FBDUMP
+        // The frame is finished (the QPA presents after the GPU is done);
+        // the firmware's RGB order puts red first in memory.
+        static int presents;
+        ++presents;
+        if (presents == 31 || presents == 301 || presents == 901)
+            qzephyr_fbdump(s_fb.cpu + size_t(index) * size_t(FB_H) * s_fb.pitch,
+                           FB_W, FB_H, int(s_fb.pitch), 1, presents);
+#endif
         show(index);
+    }
 }
 
 extern "C" unsigned int qzephyr_gl_vsync_count(void)
