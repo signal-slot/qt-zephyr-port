@@ -15,6 +15,11 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifdef CONFIG_ARCH_POSIX
+#include <cmdline.h>          /* native_get_test_cmd_line_args() */
+#include <posix_board_if.h>   /* posix_exit() */
+#endif
+
 extern int __real_main(int argc, char **argv);
 
 int __wrap_main(void)
@@ -51,6 +56,28 @@ int __wrap_main(void)
 				setenv(kv, eq + 1, 1);
 			}
 		}
+	}
+#endif
+#ifdef CONFIG_ARCH_POSIX
+	/* native_sim is a Linux program: give the Qt main the arguments that
+	 * follow -testargs on its command line (QtTest takes test function
+	 * names and options there), and end the program with what main
+	 * returned, as ztest does on this board (TC_END_POST). Otherwise the
+	 * simulator idles until -stop_at and always exits 0, and a script
+	 * cannot tell a failed test from a passed one. */
+	{
+		int test_argc = 0;
+		char **test_argv = NULL;
+		static char *full_argv[64];
+		int n = 0;
+
+		native_get_test_cmd_line_args(&test_argc, &test_argv);
+		full_argv[n++] = arg0;
+		for (int i = 0; i < test_argc && n < (int)(sizeof(full_argv) / sizeof(full_argv[0])) - 1; i++) {
+			full_argv[n++] = test_argv[i];
+		}
+		full_argv[n] = NULL;
+		posix_exit(__real_main(n, full_argv));
 	}
 #endif
 	return __real_main(1, argv);
