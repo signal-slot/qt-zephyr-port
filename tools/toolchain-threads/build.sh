@@ -14,6 +14,27 @@
 # c11-include/: Zephyr's <threads.h> made usable while libstdc++ is built
 # (see the header of c11-include/threads.h).
 #
+# HAVE_TLS: libstdc++ keeps the state of exceptions (__cxa_get_globals) in a
+# __thread variable when its config.h has HAVE_TLS, and otherwise in a
+# thread-specific key. That configure sets HAVE_TLS in two ways only
+# (libstdc++-v3/configure.ac of gcc 14.3.0): GCC_CHECK_TLS, which runs a test
+# program and is called only for a native build (line 276 "if
+# $GLIBCXX_IS_NATIVE", the call at line 289); and, for a cross target, a
+# hardcoded list per target (the "else" at line 308, the *-rtems* case at
+# line 383, AC_DEFINE(HAVE_TLS) at line 388). aarch64-zephyr-elf is not in
+# that list. So the cache variable of GCC_CHECK_TLS, gcc_cv_have_tls, is
+# never read here, and passing gcc_cv_have_tls=yes to configure changes
+# nothing (tried: c++config.h still had no _GLIBCXX_HAVE_TLS).
+#
+# Without HAVE_TLS the key is Zephyr's C11 tss_set(), which is
+# pthread_setspecific() and fails on a thread that pthread_create() did not
+# make: the main thread and every QThread. The first throw there ended in
+# std::terminate(). So the build below sets HAVE_TLS in the target
+# library's config.h itself, after make has configured it
+# (CONFIG_THREAD_LOCAL_STORAGE, which CONFIG_QT_THREAD selects, makes the
+# __thread variable work), and checks that it reached the installed
+# c++config.h.
+#
 # The result is a directory to give as ZEPHYR_SDK_INSTALL_DIR: the SDK with
 # gnu/aarch64-zephyr-elf replaced by a copy over which gcc, libgcc and
 # libstdc++ are installed; everything else links to the SDK.
@@ -95,9 +116,16 @@ rm -rf "$WORK/build" && mkdir -p "$WORK/build" && cd "$WORK/build"
     --enable-multiarch --enable-multilib-space --enable-languages=c,c++ \
     --with-gnu-ld --with-gnu-as --enable-initfini-array \
     CFLAGS_FOR_TARGET="$TFLAGS" CXXFLAGS_FOR_TARGET="$TFLAGS"
+# The target libraries are configured by make, not by the configure above.
+# libstdc++'s config.h is made by that; c++config.h is made from it later.
+make -j"$(nproc)" all-gcc configure-target-libstdc++-v3
+sed -i 's|^/\* #undef HAVE_TLS \*/|#define HAVE_TLS 1|' "$WORK/build/$TARGET/libstdc++-v3/config.h"
+grep -q '^#define HAVE_TLS 1' "$WORK/build/$TARGET/libstdc++-v3/config.h" || die "HAVE_TLS is not in libstdc++'s config.h"
 make -j"$(nproc)" all-gcc all-target-libgcc all-target-libstdc++-v3
 make install-gcc install-target-libgcc install-target-libstdc++-v3
 
+grep -q '^#define _GLIBCXX_HAVE_TLS 1' "$P/$TARGET/include/c++/14.3.0/$TARGET/bits/c++config.h" \
+    || die "the installed c++config.h does not define _GLIBCXX_HAVE_TLS"
 model="$("$P/bin/$TARGET-gcc" -v 2>&1 | sed -n 's/^Thread model: //p')"
 [ "$model" = "c11" ] || die "the new gcc says 'Thread model: $model'"
 echo "toolchain-threads: done. ZEPHYR_SDK_INSTALL_DIR=$OUT (Thread model: c11)"
