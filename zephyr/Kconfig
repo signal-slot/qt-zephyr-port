@@ -68,7 +68,10 @@ config QT_XML
 	default n
 	help
 	  Pull libQt6Xml.a in.  For apps that parse / produce XML --
-	  e.g. cm5_v9_runtime reads its screen layouts as XML.
+	  e.g. cm5_v9_runtime reads its screen layouts as XML.  Needs a Qt
+	  built with FEATURE_xml=ON (WITH_XML=1 of
+	  build-qt-zephyr-native-sim.sh).  Checked on native_sim by
+	  examples/xml-min.
 
 config QT_SVG
 	bool "Link Qt SVG image-format plugin"

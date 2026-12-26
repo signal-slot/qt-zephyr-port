@@ -21,7 +21,8 @@
 # Environment: QT_SOURCE_DIR (required, the qt6-for-zephyr checkout),
 # QT_HOST_PATH (a host Qt of the same version: moc, rcc, qsb, ...),
 # ZEPHYR_BASE, PREFIX, BUILD_DIR, QT_SUBMODULES, CONFIGURE_ONLY (configure and
-# stop), WITH_NETWORK (0 or 1, default 0: QtNetwork, FEATURE_network=ON).
+# stop), WITH_NETWORK (0 or 1, default 0: QtNetwork, FEATURE_network=ON),
+# WITH_XML (0 or 1, default 0: QtXml).
 #
 # WITH_NETWORK=1 builds QtNetwork against glibc's socket headers, and the
 # firmware calls glibc's sockets, not Zephyr's (CONFIG_POSIX_API=n on this
@@ -56,6 +57,13 @@ case "$WITH_NETWORK" in
     0|1) ;;
     *) error "WITH_NETWORK must be 0 or 1 (got '$WITH_NETWORK')" ;;
 esac
+
+WITH_XML="${WITH_XML:-0}"
+case "$WITH_XML" in
+    0|1) ;;
+    *) error "WITH_XML must be 0 or 1 (got '$WITH_XML')" ;;
+esac
+on_off() { [ "$1" = "1" ] && echo ON || echo OFF; }
 
 mkdir -p "$BUILD_DIR/empty-find-root"
 
@@ -166,6 +174,12 @@ CMAKE_OPTS=(
     -DFEATURE_system_png=OFF
 
     # Disable features that need OS/host services we don't have on Zephyr.
+    # QtConcurrent needs threads: its thread engine uses QSemaphore, which
+    # Qt Core builds only with FEATURE_thread (a build without it fails to
+    # link). Qt's threads on Zephyr are checked on QEMU (tools/check.sh
+    # threads), not here: QMutex and QWaitCondition call pthread, which is
+    # Zephyr's POSIX layer on a board but glibc here, and a glibc lock that
+    # blocks stops the whole simulator, as it has one running thread.
     -DFEATURE_concurrent=OFF
     -DFEATURE_dbus=OFF
     -DFEATURE_dlopen=OFF
@@ -225,7 +239,8 @@ CMAKE_OPTS=(
     # A test program only links it when it asks for Qt::Test.
     -DFEATURE_testlib=ON
     -DFEATURE_thread=OFF
-    -DFEATURE_xml=OFF
+    # QtXml: WITH_XML.
+    -DFEATURE_xml=$(on_off "$WITH_XML")
     -DFEATURE_zstd=OFF
 
     # Qt's compile-test feature detection misjudges glibc/Linux-only
