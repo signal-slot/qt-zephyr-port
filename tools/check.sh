@@ -209,8 +209,14 @@ step_sources() {
             fetch="$fetch $m"
         fi
     done
+    # sync first: a checkout from an earlier run keeps each submodule's URL
+    # in its config, and "submodule update" uses that, not .gitmodules. When
+    # qt6-for-zephyr moved a module to its fork (qtsensors, 2026-12-27), the
+    # old URL (code.qt.io) did not have the fork's commit, and the fetch
+    # failed with "not our ref".
     # shellcheck disable=SC2086
-    [ -z "$fetch" ] || logged "$Q6Z_WORK/sources.log" git -C "$QT_SOURCE_DIR" submodule update --init --depth 1 $fetch
+    [ -z "$fetch" ] || { logged "$Q6Z_WORK/sources.log" git -C "$QT_SOURCE_DIR" submodule sync -- $fetch \
+        && logged "$Q6Z_WORK/sources.log" git -C "$QT_SOURCE_DIR" submodule update --init --depth 1 $fetch; }
     for m in $SUBMODULES; do
         dir="$(module_dir "$m")"
         [ -n "$dir" ] || continue
