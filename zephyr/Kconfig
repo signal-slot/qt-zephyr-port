@@ -326,15 +326,24 @@ config QT_EVENT_DISPATCHER_WAIT_ON_SOCKETS
 	  Raspberry Pi 4 only.
 
 config ZVFS_EVENTFD_ADD_SIZE_QT_EVENT_DISPATCHER
-	int
+	int "Qt event dispatchers that can exist at the same time"
+	default 8 if QT_THREAD
 	default 1
 	depends on QT_EVENT_DISPATCHER_WAIT_ON_SOCKETS
 	help
-	  The event dispatcher keeps one permanent eventfd for wakeUp().  Zephyr
-	  adds the ZVFS_EVENTFD_ADD_SIZE_* requirements of all users (the socket
-	  service asks for one too) and takes the larger of that sum and
-	  ZVFS_EVENTFD_MAX, unless ZVFS_EVENTFD_IGNORE_MIN is set
-	  (lib/os/CMakeLists.txt).
+	  Each event dispatcher keeps one eventfd for wakeUp(), as long as it
+	  exists.  Without threads there is one dispatcher.  With QT_THREAD
+	  every running QThread has one too (QThread::start() makes it),
+	  also the threads Qt starts by itself: QThreadPool's (QHostInfo
+	  looks names up there) and QNetworkAccessManager's HTTP thread.
+	  examples/network-min has at least three at once (the main thread,
+	  QHostInfo's and the HTTP thread).  A dispatcher that finds
+	  no free eventfd prints a warning and checks for wake-ups every 5 ms
+	  instead.  Each eventfd also takes a file descriptor: Zephyr adds
+	  them to the descriptor table.  Zephyr adds the ZVFS_EVENTFD_ADD_SIZE_*
+	  requirements of all users (the socket service asks for one too) and
+	  takes the larger of that sum and ZVFS_EVENTFD_MAX, unless
+	  ZVFS_EVENTFD_IGNORE_MIN is set (lib/os/CMakeLists.txt).
 
 config QT_OPENGL
 	bool "OpenGL ES 2.0 rendering on the GPU through YakoGL"
