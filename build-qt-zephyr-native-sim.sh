@@ -21,7 +21,13 @@
 # Environment: QT_SOURCE_DIR (required, the qt6-for-zephyr checkout),
 # QT_HOST_PATH (a host Qt of the same version: moc, rcc, qsb, ...),
 # ZEPHYR_BASE, PREFIX, BUILD_DIR, QT_SUBMODULES, CONFIGURE_ONLY (configure and
-# stop).
+# stop), WITH_NETWORK (0 or 1, default 0: QtNetwork, FEATURE_network=ON).
+#
+# WITH_NETWORK=1 builds QtNetwork against glibc's socket headers, and the
+# firmware calls glibc's sockets, not Zephyr's (CONFIG_POSIX_API=n on this
+# board): it checks that QtNetwork and what needs it build and link, not
+# Zephyr's network stack (tools/check-qemu-network.sh does that). QtSerialBus
+# needs it: its CMake requires Qt::Network.
 
 set -e
 
@@ -43,6 +49,12 @@ error() { echo -e "${RED}Error:${NC} $*" >&2; exit 1; }
 [ -d "$QT_HOST_PATH" ] || error "QT_HOST_PATH (host Qt6 tools) not found at $QT_HOST_PATH"
 [ "$(uname -m)" = "x86_64" ] \
     || error "native_sim/native/64 is built with the host compiler; this script expects an x86_64 host"
+
+WITH_NETWORK="${WITH_NETWORK:-0}"
+case "$WITH_NETWORK" in
+    0|1) ;;
+    *) error "WITH_NETWORK must be 0 or 1 (got '$WITH_NETWORK')" ;;
+esac
 
 mkdir -p "$BUILD_DIR/empty-find-root"
 
@@ -170,8 +182,8 @@ CMAKE_OPTS=(
     # linking then fails with undefined _TIFFmalloc / _TIFFmemcpy / ...
     -DFEATURE_tiff=OFF
     -DFEATURE_library=OFF
-    # QtNetwork: WITH_NETWORK (the socket headers are in the toolchain file).
-    -DFEATURE_network=OFF
+    # QtNetwork: WITH_NETWORK, on glibc's sockets (see the top).
+    -DFEATURE_network=$([ "$WITH_NETWORK" = "1" ] && echo ON || echo OFF)
     # OpenGL / EGL: GL_OPTS above (off, or YakoGL's headers with WITH_GL=1).
     -DFEATURE_opengl=OFF
     -DFEATURE_opengles2=OFF
@@ -278,6 +290,9 @@ CMAKE_OPTS=(
     "-DBUILD_qtshadertools=$(builds qtshadertools)"
     "-DBUILD_qtquick3d=$(builds qtquick3d)"
     "-DBUILD_qtquicktimeline=$(builds qtquicktimeline)"
+    "-DBUILD_qtserialbus=$(builds qtserialbus)"
+    "-DBUILD_qtserialport=$(builds qtserialport)"
+    "-DBUILD_qtsensors=$(builds qtsensors)"
     # Qt Quick 3D on the target: no assimp asset importer (a host tooling
     # step; balsam converts assets on the host) and no OpenXR. Both are
     # large and thread-based; the runtime renderer needs neither.
