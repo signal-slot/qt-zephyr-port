@@ -105,7 +105,17 @@ function(qt_zephyr_app)
                 "exist -- check QT_APP_DIR.")
         endif()
         file(READ "${QZA_APP_DIR}/CMakeLists.txt" _qza_app_cml)
-        if(_qza_app_cml MATCHES "(qt_add_executable|add_executable)[ \t]*\\([ \t\r\n]*([A-Za-z0-9_-]+)")
+        if(_qza_app_cml MATCHES "qt_internal_add_test[ \t]*\\([ \t\r\n]*([A-Za-z0-9_-]+)")
+            # A test of Qt's tree: its first test (QtZephyrTest.cmake).
+            set(QZA_TARGET "${CMAKE_MATCH_1}")
+            message(STATUS
+                "qt_zephyr_app: auto-detected test target '${QZA_TARGET}' "
+                "from ${QZA_APP_DIR}/CMakeLists.txt")
+        elseif(_qza_app_cml MATCHES "qt_internal_add_test[ \t]*\\(")
+            message(FATAL_ERROR
+                "qt_zephyr_app: ${QZA_APP_DIR}/CMakeLists.txt names its tests "
+                "through variables -- pass -DQT_APP_TARGET=<test>.")
+        elseif(_qza_app_cml MATCHES "(qt_add_executable|add_executable)[ \t]*\\([ \t\r\n]*([A-Za-z0-9_-]+)")
             set(QZA_TARGET "${CMAKE_MATCH_2}")
             message(STATUS
                 "qt_zephyr_app: auto-detected app target '${QZA_TARGET}' "
@@ -243,6 +253,17 @@ endfunction()
             endif()
         endif()
     endfunction()
+
+    # A test directory of Qt's tree: it declares its tests with
+    # qt_internal_add_test(), there or in a subdirectory (qlocale/test), and
+    # finds Qt6BuildInternals when built on its own. Qt's internal test API
+    # for a Zephyr firmware: QtZephyrTest.cmake.
+    file(READ "${QZA_APP_DIR}/CMakeLists.txt" _qza_app_cml)
+    if(_qza_app_cml MATCHES "qt_internal_add_test[ \t]*\\(|Qt6BuildInternals")
+        include(QtZephyrTest)
+        set(QT_BUILD_STANDALONE_TESTS ON)
+        set(QT_ZEPHYR_TEST_TARGET "${QZA_TARGET}")
+    endif()
 
     # Process the Qt app verbatim.
     add_subdirectory(${QZA_APP_DIR} qt_app_build)

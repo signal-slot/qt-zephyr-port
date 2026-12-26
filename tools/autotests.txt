@@ -1,0 +1,55 @@
+# Qt's autotests that tools/check-autotests.sh runs on native_sim.
+#
+#   test <target> <directory under qtbase/tests/auto> <core|gui> [<Qt module it needs>]
+#   fail <test function> <why it fails on Zephyr>
+#   crash <test function> <why it crashes or aborts on Zephyr>
+#
+# A "fail" or "crash" line belongs to the test above it. It names a test
+# function that is expected to fail, and why: a missing Zephyr feature, or
+# something the test needs that this build of Qt does not have. A failure
+# that is a bug of the port is fixed, not listed.
+#
+# native_sim's Qt is built without threads (FEATURE_thread=OFF), like a board
+# without CONFIG_QT_THREAD. So these are not here:
+# - tst_qtimer: its CMakeLists.txt declares no test without QT_FEATURE_thread.
+# - tst_qobject: includes private/qlatch_p.h. The port builds QLatch (and
+#   qatomicwait.cpp under it) only with threads, because the fallback of
+#   qatomicwait needs std::mutex, which the Cortex-M SDK's libstdc++ lacks.
+#   Upstream builds both without threads too.
+
+test tst_qstring corelib/text/qstring core
+test tst_qbytearray corelib/text/qbytearray core
+test tst_qlist corelib/tools/qlist core
+test tst_qhash corelib/tools/qhash core
+test tst_qvariant corelib/kernel/qvariant gui
+
+test tst_qmetaobject corelib/kernel/qmetaobject core
+# The object is moved to a QThread that cannot run without threads, so a
+# signal emitted there is queued to it and never delivered.
+fail invokeBlockingQueuedMetaMember needs threads
+fail invokeBlockingQueuedMetaMemberNoMacros needs threads
+fail invokeBlockingQueuedPointer needs threads
+
+test tst_qdatetime corelib/time/qdatetime core
+# Zephyr's time zone backend is QUtcTimeZonePrivate (qtimezone.cpp): no IANA
+# zone data, so every named zone (Europe/Oslo, Pacific/Auckland, ...) is
+# invalid, while QT_CONFIG(timezone) tells the test that they exist.
+fail addDays no IANA time zone data on Zephyr
+fail invalid no IANA time zone data on Zephyr
+fail offsetFromUtc no IANA time zone data on Zephyr
+fail systemTimeZoneChange no IANA time zone data on Zephyr
+fail timeZones no IANA time zone data on Zephyr
+fail zoneAtTime no IANA time zone data on Zephyr
+# springForward_data() adds no row when no zone is valid; QFETCH then aborts
+# (qFatal "Test data requested, but no testdata available").
+crash springForward no IANA time zone data on Zephyr
+
+test tst_qlocale corelib/text/qlocale core
+
+test tst_json corelib/serialization/json core
+# QThread::create() returns nullptr in a Qt without threads (qthread.cpp,
+# upstream), and the test calls start() on it.
+crash nesting needs threads
+
+test tst_qcborvalue corelib/serialization/qcborvalue core
+test tst_qregularexpression corelib/text/qregularexpression core

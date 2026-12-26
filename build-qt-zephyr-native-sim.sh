@@ -220,7 +220,9 @@ CMAKE_OPTS=(
     -DFEATURE_sql=OFF
     -DFEATURE_system_doubleconversion=OFF
     -DFEATURE_systemsemaphore=OFF
-    -DFEATURE_testlib=OFF
+    # QtTest: Qt's own autotests run on native_sim (tools/check-autotests.sh).
+    # A test program only links it when it asks for Qt::Test.
+    -DFEATURE_testlib=ON
     -DFEATURE_thread=OFF
     -DFEATURE_xml=OFF
     -DFEATURE_zstd=OFF
