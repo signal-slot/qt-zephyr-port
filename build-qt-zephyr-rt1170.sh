@@ -8,11 +8,16 @@
 # expected to find_package(Zephyr) and find_package(Qt6) against the
 # install prefix).
 #
+# The C library is the toolchain's: picolibc, the only one the Zephyr SDK
+# 1.0.1 has for arm-zephyr-eabi. Stage 2 must use it too (CONFIG_PICOLIBC,
+# qt-app/boards/mimxrt1170_evk_mimxrt1176_cm7.conf). Comments below that
+# name newlib are about headers both libraries share.
+#
 # Caveats / known wrinkles, in case this fails:
 # - Qt's architecture_test (qtbase/cmake/QtBaseConfigureTests.cmake)
 #   try_compiles an executable in *project mode*, so
 #   CMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY does not help.  The
-#   Zephyr SDK's newlib leaves _sbrk / _write / _close etc. unresolved
+#   Zephyr SDK's C library leaves _sbrk / _write / _close etc. unresolved
 #   when linking standalone; we pass --unresolved-symbols=ignore-all to
 #   make the link succeed.  The resulting binary doesn't run, but
 #   file(STRINGS) only needs to grep "==Qt=magic=Qt==" out of it.
