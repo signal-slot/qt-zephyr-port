@@ -77,6 +77,10 @@ function(_qt_zephyr_app_apply_zephyr_to_subdir _qzas_dir)
                 OR _qzas_type STREQUAL "SHARED_LIBRARY"
                 OR _qzas_type STREQUAL "MODULE_LIBRARY")
             target_link_libraries(${_qzas_t} PRIVATE zephyr_interface)
+            # As Zephyr does for its own libraries: Zephyr's generated
+            # headers (offsets.h, syscalls, ...) are made before the
+            # target compiles, for sources that include Zephyr headers.
+            add_dependencies(${_qzas_t} zephyr_generated_headers)
         endif()
     endforeach()
     get_directory_property(_qzas_subdirs DIRECTORY "${_qzas_dir}" SUBDIRECTORIES)
