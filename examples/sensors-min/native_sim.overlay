@@ -1,0 +1,17 @@
+/*
+ * Two emulated sensors for sensors-min. Their values are set by
+ * emul_values.c; a channel it does not set has no value.
+ * - motion: an accelerometer, a gyroscope, a magnetometer.
+ * - weather: temperature, pressure, humidity, light, proximity.
+ */
+/ {
+	motion: motion {
+		compatible = "zephyr,generic-emul-sensor";
+		status = "okay";
+	};
+
+	weather: weather {
+		compatible = "zephyr,generic-emul-sensor";
+		status = "okay";
+	};
+};

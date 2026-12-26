@@ -1,0 +1,24 @@
+/*
+ * Two emulated UARTs for serialport-min. The device name of each, and so
+ * its QSerialPort port name, is its node name.
+ * - uart-emul0 is wired back to itself: what is sent comes back.
+ * - uart-emul1 is not: what is sent goes nowhere.
+ * emul_wire.c empties their transmit FIFOs. Like a hardware UART, each
+ * moves up to 16 bytes at a time (latch-buffer-size; the default is 1).
+ */
+/ {
+	uart-emul0 {
+		compatible = "zephyr,uart-emul";
+		status = "okay";
+		current-speed = <115200>;
+		latch-buffer-size = <16>;
+		loopback;
+	};
+
+	uart-emul1 {
+		compatible = "zephyr,uart-emul";
+		status = "okay";
+		current-speed = <115200>;
+		latch-buffer-size = <16>;
+	};
+};
