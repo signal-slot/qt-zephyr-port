@@ -134,21 +134,26 @@ check_example() { # name
         # window only after about 10 s, and the screenshot at 8 s was the
         # empty (black) root window. Simulated time never runs ahead of real
         # time, so -stop_at=12 keeps the simulator alive for at least 12 s.
-        # Two matching screenshots 1 s apart are needed, so a frame that does
-        # not stay on the screen fails. At most 60 s.
-        local deadline=$((SECONDS + 60)) matches=0
+        # A screenshot every second while it runs (at most 60 s): the frame
+        # must appear, and once it is there it must stay; a screenshot that
+        # loses it is kept and fails. One taken while the simulator exits
+        # does not count.
+        local deadline=$((SECONDS + 60)) matches=0 lost=0 poll="$bdir/poll.png"
         sleep 2
-        while :; do
-            DISPLAY=":$XDISPLAY" import -window root "$shot" 2>> "$bdir/run.log"
-            if pixels_match "$shot" "$dir/pixels.txt"; then
+        while kill -0 $exe_pid 2> /dev/null && [ $SECONDS -lt $deadline ]; do
+            DISPLAY=":$XDISPLAY" import -window root "$poll" 2>> "$bdir/run.log"
+            if pixels_match "$poll" "$dir/pixels.txt"; then
                 matches=$((matches + 1))
-                [ $matches -ge 2 ] && break
+                cp "$poll" "$shot"
+            elif [ $matches -eq 0 ]; then
+                cp "$poll" "$shot"
             else
-                matches=0
+                kill -0 $exe_pid 2> /dev/null && { lost=1; cp "$poll" "$shot"; }
+                break
             fi
-            kill -0 $exe_pid 2> /dev/null && [ $SECONDS -lt $deadline ] || break
             sleep 1
         done
+        rm -f "$poll"
         wait $exe_pid
         local run_rc=$?
 
@@ -158,6 +163,11 @@ check_example() { # name
             if [ "$got" = "$want" ]; then echo "  ok   $what at $x_y: $got"
             else echo "  FAIL $what at $x_y: $got, expected $want"; fail=1; fi
         done < "$dir/pixels.txt"
+        if [ $lost -eq 1 ]; then
+            echo "  FAIL the frame went away after $matches good screenshots"; fail=1
+        elif [ $matches -eq 1 ]; then
+            echo "  FAIL the frame was on the screen in one screenshot only"; fail=1
+        fi
     fi
 
     [ $run_rc -eq 0 ] || { echo "  FAIL zephyr.exe exited with $run_rc"; fail=1; }
