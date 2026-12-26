@@ -41,10 +41,10 @@
 #                      older than the branch's upstream head can lack it.
 #
 # Steps:
-#   1. Forks (qtbase, qtdeclarative, qtquick3d, qtshadertools): the port
+#   1. Forks (FORKS below: qtbase, qtdeclarative, ...): the port
 #      commits, put on the target.
 #   2. qt6-for-zephyr: upstream qt5 at the target plus one commit that points
-#      the four modules at the forks.
+#      the forked modules at the forks.
 #   3. Check with tools/check.sh: its gate (Qt, Qt Quick 3D included, builds
 #      for native_sim, the examples draw what they should), then its threads
 #      step (Qt with threads for AArch64, QThread on QEMU).
@@ -112,7 +112,7 @@ ON_PINS=0
 # The branch the forks' entries in .gitmodules name.
 case "$T" in dev) MOD_BRANCH=dev ;; *.*.*) MOD_BRANCH="${T%.*}" ;; *) MOD_BRANCH="$T" ;; esac
 W="$Q6Z_WORK/replay"
-FORKS="qtbase qtdeclarative qtquick3d qtshadertools"
+FORKS="qtbase qtdeclarative qtquick3d qtshadertools qtserialbus qtserialport qtsensors"
 # The modules the check builds from the forks: all of them.
 CHECKED="$FORKS"
 ORG=signal-slot
@@ -249,7 +249,7 @@ super() {
     git -C "$d" worktree prune
     git -C "$d" branch -q -D "new/$t" 2> /dev/null
     git -C "$d" worktree add -q -b "new/$t" "$wt" "$up" || { FAILED[$id]="cannot check out upstream qt5"; return; }
-    # .gitmodules: upstream's, the four forks by name, and the relative URLs
+    # .gitmodules: upstream's, the forks by name, and the relative URLs
     # of the other modules made absolute (they would resolve against this
     # fork's GitHub organization).
     # shellcheck disable=SC2086
@@ -269,10 +269,18 @@ for line in open(path):
 open(path, 'w').writelines(out)
 PY
     local on="$UP_NAME"; [ $ON_PINS -eq 1 ] && on="the commit upstream qt5 pins for the module"
-    msg="Submodules: the Zephyr forks of qtbase, qtdeclarative, qtquick3d and qtshadertools
+    # The forks as "a, b and c".
+    local names="" n=0 count; count=$(echo $FORKS | wc -w)
+    for m in $FORKS; do
+        n=$((n + 1))
+        if [ $n -eq 1 ]; then names=$m
+        elif [ $n -eq "$count" ]; then names="$names and $m"
+        else names="$names, $m"; fi
+    done
+    msg="Submodules: the Zephyr forks of $names
 
 This is the only change this repository makes to upstream qt5: the
-four modules that carry Zephyr changes come from their forks
+modules that carry Zephyr changes come from their forks
 (../<module>-for-zephyr.git): $on with the port
 commits on top. Every other module stays at the commit upstream
 qt5 pins. The relative URLs are made absolute, because they would
