@@ -1,0 +1,11 @@
+/*
+ * Zephyr's emulated CAN controller for canbus-min, for a board that does not
+ * have it (native_sim does). It is Zephyr software: it needs no bus and no
+ * transceiver.
+ */
+/ {
+	can_loopback0: can_loopback0 {
+		status = "okay";
+		compatible = "zephyr,can-loopback";
+	};
+};

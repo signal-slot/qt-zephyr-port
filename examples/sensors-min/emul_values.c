@@ -1,5 +1,5 @@
 /*
- * The values of the emulated sensors of native_sim.overlay, set before the
+ * The values of the emulated sensors of emul.overlay, set before the
  * application starts. This is Zephyr code: the Zephyr build of the
  * application compiles it with the application's sources. main.cpp
  * expects these values.

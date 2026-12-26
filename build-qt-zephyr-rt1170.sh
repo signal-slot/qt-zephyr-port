@@ -52,6 +52,20 @@ fi
     || error "Zephyr source headers not found under $ZEPHYR_BASE/include/zephyr"
 [ -d "$QT_HOST_PATH" ] || error "QT_HOST_PATH (host Qt6 tools) not found at $QT_HOST_PATH"
 
+# QtSerialBus (CAN), QtSerialPort and QtSensors, when the forks in
+# QT_SOURCE_DIR have their Zephyr code (the marks tools/check.sh uses).
+# Without QtNetwork (FEATURE_network=OFF below) QtSerialBus has no Modbus
+# TCP; that needs a qtserialbus where QtNetwork is optional (feature
+# modbus-tcp), and an older one stops at configure.
+STAGE1_SUBMODULES="qtbase;qtdeclarative;qtsvg"
+[ -d "$QT_SOURCE_DIR/qtserialbus/src/plugins/canbus/zephyrcan" ] \
+    && STAGE1_SUBMODULES="$STAGE1_SUBMODULES;qtserialbus"
+[ -f "$QT_SOURCE_DIR/qtserialport/src/serialport/qserialport_zephyr.cpp" ] \
+    && STAGE1_SUBMODULES="$STAGE1_SUBMODULES;qtserialport"
+[ -d "$QT_SOURCE_DIR/qtsensors/src/plugins/sensors/zephyr" ] \
+    && STAGE1_SUBMODULES="$STAGE1_SUBMODULES;qtsensors"
+builds() { case ";$STAGE1_SUBMODULES;" in *";$1;"*) echo ON ;; *) echo OFF ;; esac; }
+
 mkdir -p "$BUILD_DIR"
 
 info "Configuring Qt6 cross-build for RT1170 (Cortex-M7)..."
@@ -61,6 +75,7 @@ info "  prefix:      $PREFIX"
 info "  Zephyr SDK:  $ZEPHYR_SDK_INSTALL_DIR"
 info "  ZEPHYR_BASE: $ZEPHYR_BASE"
 info "  QT_HOST_PATH:$QT_HOST_PATH"
+info "  modules:     $STAGE1_SUBMODULES"
 
 cat > "$BUILD_DIR/zephyr-rt1170-toolchain.cmake" <<EOF
 # CMake toolchain file for Qt6 cross-build targeting MIMXRT1170-EVKB
@@ -314,13 +329,18 @@ CMAKE_OPTS=(
     # *build* step does need qsb to pre-compile shaders that get
     # embedded in libQt6Quick.a's QRC, but that runs on the host via
     # QT_HOST_PATH/bin/qsb -- no need to cross-build a Cortex-M7 qsb.
-    "-DQT_BUILD_SUBMODULES=qtbase;qtdeclarative;qtsvg"
+    # QtSerialBus, QtSerialPort and QtSensors join when their forks have
+    # the Zephyr code (STAGE1_SUBMODULES above).
+    "-DQT_BUILD_SUBMODULES=$STAGE1_SUBMODULES"
     # Explicitly force these submodules ON.  An earlier Tier 2 build
     # configured this tree with -DBUILD_qtdeclarative=OFF and the cache
     # still carries it as UNINITIALIZED=OFF, which makes
     # qt5/CMakeLists.txt:71 skip the submodule dependency check.
     -DBUILD_qtdeclarative=ON
     -DBUILD_qtsvg=ON
+    "-DBUILD_qtserialbus=$(builds qtserialbus)"
+    "-DBUILD_qtserialport=$(builds qtserialport)"
+    "-DBUILD_qtsensors=$(builds qtsensors)"
     # qtshadertools gets auto-pulled by qtdeclarative as a dependency,
     # but its runtime libraries hit std::mutex / lvalue-conversion
     # errors when cross-built without full libstdc++ threads.  Skip the

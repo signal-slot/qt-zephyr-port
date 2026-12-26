@@ -1,5 +1,5 @@
 # sensors-min: QSensor on two of Zephyr's emulated sensors (the devicetree
-# overlay native_sim.overlay; emul_values.c gives them values). Checks that
+# overlay emul.overlay; emul_values.c gives them values). Checks that
 # each QtSensors type the "zephyr" plugin serves has a backend and reads the
 # expected value, in QtSensors' units. Prints PASS or FAIL.
 # tools/check-native-sim.sh runs it.

@@ -27,7 +27,8 @@
 # firmware calls glibc's sockets, not Zephyr's (CONFIG_POSIX_API=n on this
 # board): it checks that QtNetwork and what needs it build and link, not
 # Zephyr's network stack (tools/check-qemu-network.sh does that). QtSerialBus
-# needs it: its CMake requires Qt::Network.
+# needs it for Modbus TCP only; a qtserialbus without its feature modbus-tcp
+# requires Qt::Network.
 
 set -e
 
