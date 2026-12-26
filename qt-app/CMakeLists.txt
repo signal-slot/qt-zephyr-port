@@ -57,4 +57,11 @@ endif()
 
 list(APPEND CMAKE_MODULE_PATH "${ZEPHYR_QT_ZEPHYR_PORT_MODULE_DIR}/cmake")
 include(QtZephyrApp)
-qt_zephyr_app(APP_DIR "${QT_APP_DIR}")
+# QT_APP_TARGET: the target to build when the directory declares several,
+# e.g. a test directory of Qt (tst_qstring, tst_qstring_restricted_ascii).
+# By default the first one.
+if(QT_APP_TARGET)
+    qt_zephyr_app(APP_DIR "${QT_APP_DIR}" TARGET "${QT_APP_TARGET}")
+else()
+    qt_zephyr_app(APP_DIR "${QT_APP_DIR}")
+endif()

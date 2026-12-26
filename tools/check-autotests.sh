@@ -1,0 +1,189 @@
+#!/bin/bash
+# check-autotests.sh: Qt's own autotests (qtbase/tests/auto) on Zephyr's
+# native_sim.
+#
+# Each test of tools/autotests.txt is built from Qt's tree as it is, as a
+# Zephyr application (qt-app/ with QT_APP_DIR set to the test's directory;
+# cmake/QtZephyrTest.cmake gives Qt's internal test API there), and run as
+# zephyr.exe. The arguments after -testargs reach the test's main(), and
+# zephyr.exe exits with what main() returned (src/qzephyr_main_wrap.c):
+# QtTest returns the number of failed test functions.
+#
+# Prints one line per test: build, the Totals line of QtTest, and the
+# failed test functions. A test passes when it builds, runs to its Totals
+# line and every function that failed is listed for it in
+# tools/autotests.txt (an expected failure, with the reason there). It
+# fails on a build error, a crash or a hang, a new failure, and also when a
+# listed failure passes (the list is then out of date). Exits 0 when every
+# test passes.
+#
+# Needs: a Stage 1 install made by build-qt-zephyr-native-sim.sh (QtTest is
+# built there), Zephyr's Python requirements on PATH, cmake and ninja; Xvfb
+# for a test that needs Qt GUI (QTEST_MAIN makes a QGuiApplication then,
+# which opens the SDL display).
+#
+# Environment:
+#   QT_SOURCE_DIR     the qt6-for-zephyr checkout Stage 1 was built from;
+#                     the tests are read from its qtbase/tests/auto
+#   QT_ZEPHYR_PREFIX  the Stage 1 install (native_sim)
+#   QT_HOST_PATH      host Qt of the same version (moc, rcc, ...)
+#   ZEPHYR_BASE       Zephyr sources
+#   BUILD_DIR         build directory (default: a new temporary directory)
+#   AUTOTESTS         only these tests (targets, separated by spaces)
+#   TEST_TIMEOUT      seconds one test may run (default 300)
+#   XDISPLAY          X display number for Xvfb (default 78)
+#
+# Not checked on native_sim: memory and stacks. Qt allocates from the host's
+# glibc (CONFIG_EXTERNAL_LIBC), not from Zephyr's heap, and a Zephyr thread
+# runs on its host pthread's stack (arch/posix ignores the stack size), so a
+# test that needs more memory or stack than a board has passes here.
+
+set -u
+
+HERE="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
+LAYER="$(dirname "$HERE")"
+: "${QT_SOURCE_DIR:?set QT_SOURCE_DIR to the qt6-for-zephyr checkout}"
+: "${QT_ZEPHYR_PREFIX:?set QT_ZEPHYR_PREFIX to the native_sim Stage 1 install}"
+: "${QT_HOST_PATH:?set QT_HOST_PATH to the host Qt of the same version}"
+: "${ZEPHYR_BASE:?set ZEPHYR_BASE to the Zephyr sources}"
+export QT_SOURCE_DIR QT_ZEPHYR_PREFIX QT_HOST_PATH ZEPHYR_BASE
+export ZEPHYR_TOOLCHAIN_VARIANT=host
+BUILD_DIR="${BUILD_DIR:-$(mktemp -d)}"
+mkdir -p "$BUILD_DIR" || exit 2
+TEST_TIMEOUT="${TEST_TIMEOUT:-300}"
+XDISPLAY="${XDISPLAY:-78}"
+LIST="$HERE/autotests.txt"
+TESTS_DIR="$QT_SOURCE_DIR/qtbase/tests/auto"
+
+for tool in cmake ninja; do
+    command -v "$tool" > /dev/null || { echo "check-autotests: '$tool' not found" >&2; exit 2; }
+done
+[ -e "$QT_ZEPHYR_PREFIX/lib/libQt6Test.a" ] \
+    || { echo "check-autotests: no QtTest in $QT_ZEPHYR_PREFIX (FEATURE_testlib of Stage 1)" >&2; exit 2; }
+
+# A Qt Core application, as CORE_ONLY of check-native-sim.sh.
+CORE_ONLY="-DCONFIG_QT_GUI=n -DCONFIG_QT_QML=n -DCONFIG_QT_QUICK_CONTROLS=n -DCONFIG_QT_SVG=n
+           -DCONFIG_QT_EMBEDDED_ROBOTO_FONT=n"
+GUI="-DCONFIG_QT_QML=n -DCONFIG_QT_QUICK_CONTROLS=n -DCONFIG_QT_SVG=n"
+
+# tools/autotests.txt: "test <target> <directory> <core|gui> [<Module>]"
+# starts a test; <Module> is a Qt module it needs beyond Qt Core, Qt GUI and
+# QtTest, which Stage 1 builds only sometimes (Network: with WITH_NETWORK=1);
+# "fail <function> <reason>" and "crash <function> <reason>" lines after it
+# are its expected failures.
+tests() { awk '$1 == "test" { print $2, $3, $4, ($5 == "" ? "-" : $5) }' "$LIST"; }
+expected_failures() { # <target>
+    awk -v t="$1" '$1 == "test" { cur = $2 } ($1 == "fail" || $1 == "crash") && cur == t { print $2 }' "$LIST" | sort -u
+}
+
+xvfb_pid=""
+start_xvfb() {
+    [ -n "$xvfb_pid" ] && return 0
+    command -v Xvfb > /dev/null || { echo "check-autotests: 'Xvfb' not found" >&2; return 1; }
+    Xvfb ":$XDISPLAY" -screen 0 1024x600x24 > /dev/null 2>&1 &
+    xvfb_pid=$!
+    sleep 1
+    kill -0 "$xvfb_pid" 2> /dev/null || { echo "check-autotests: Xvfb did not start on :$XDISPLAY" >&2; return 1; }
+}
+trap '[ -n "$xvfb_pid" ] && kill "$xvfb_pid" 2> /dev/null' EXIT
+
+# Run a built test: run_exe <build dir> <log> [QtTest arguments...].
+# -stop_at: the simulator ends by itself if the test hangs in simulated
+# time; timeout(1) if it hangs in real time. QtTest's own watchdog needs
+# threads, which native_sim's Qt does not have.
+run_exe() {
+    local bdir="$1" log="$2"; shift 2
+    run_exe_args "$bdir" -maxwarnings 0 "$@" > "$log" 2>&1
+}
+run_exe_args() {
+    local bdir="$1"; shift
+    DISPLAY=":$XDISPLAY" timeout "$TEST_TIMEOUT" "$bdir/zephyr/zephyr.exe" -stop_at="$TEST_TIMEOUT" \
+        -testargs "$@"
+}
+# The test functions with a FAIL! line in a log.
+failed_functions() {
+    grep -a '^FAIL!  : ' "$1" | sed 's/^FAIL!  : [^:]*::\([^(]*\)(.*/\1/' | sort -u
+}
+
+check_test() { # <target> <directory> <core|gui>
+    local target="$1" dir="$TESTS_DIR/$2" kind="$3" bdir="$BUILD_DIR/$1" args rc totals
+    mkdir -p "$bdir" || return 1
+    case "$kind" in
+        core) args="$CORE_ONLY" ;;
+        gui)  args="$GUI"; start_xvfb || return 1 ;;
+        *)    echo "check-autotests: $target: unknown kind '$kind' in $LIST" >&2; return 1 ;;
+    esac
+    # shellcheck disable=SC2086
+    if ! { cmake -GNinja -S "$LAYER/qt-app" -B "$bdir" -DBOARD=native_sim/native/64 \
+               -DZEPHYR_MODULES="$LAYER" -DQT_APP_DIR="$dir" -DQT_APP_TARGET="$target" \
+               -DQT_HOST_PATH="$QT_HOST_PATH" $args \
+           && ninja -C "$bdir"; } > "$bdir/build.log" 2>&1; then
+        echo "check-autotests: $target: FAIL (build), log: $bdir/build.log"
+        grep -n "CMake Error\|FAILED\|error:\|undefined reference" "$bdir/build.log" | head -10 | sed 's/^/  /'
+        return 1
+    fi
+
+    local failed expected new fixed crashed=""
+    run_exe "$bdir" "$bdir/run.log"
+    rc=$?
+    totals="$(grep -a '^Totals:' "$bdir/run.log" | tail -1)"
+    failed="$(failed_functions "$bdir/run.log")"
+
+    # A crash, an abort (qFatal) or a hang ends the run, and the functions
+    # after it do not run at all. Run every function on its own then, so
+    # that one crash costs one function. QtTest's own exit code is at most
+    # 127 (the number of failures); more is a signal or timeout(1).
+    if [ $rc -ge 128 ] || [ -z "$totals" ]; then
+        echo "check-autotests: $target: the run ended early (exit $rc); each function on its own"
+        local fn frc n_pass=0 n_fail=0 n_skip=0 n_crash=0
+        failed=""
+        for fn in $(grep -a '^[A-Za-z_][A-Za-z0-9_]*()$' <(run_exe_args "$bdir" -functions) \
+                    | sed 's/()$//' | grep -v '^initTestCase$\|^cleanupTestCase$'); do
+            run_exe "$bdir" "$bdir/run-$fn.log" "$fn"
+            frc=$?
+            if [ $frc -ge 128 ] || ! grep -aq '^Totals:' "$bdir/run-$fn.log"; then
+                crashed="$crashed$fn"$'\n'; n_crash=$((n_crash + 1))
+                echo "  crashed: $fn (exit $frc, log: $bdir/run-$fn.log)"
+                grep -a '^QFATAL\|^FAIL!' "$bdir/run-$fn.log" | head -2 | sed 's/^/    /'
+            elif [ -n "$(failed_functions "$bdir/run-$fn.log")" ]; then
+                failed="$failed$fn"$'\n'; n_fail=$((n_fail + 1))
+            elif grep -aq "^SKIP   : [^:]*::$fn(" "$bdir/run-$fn.log" \
+                    && ! grep -aq "^PASS   : [^:]*::$fn(" "$bdir/run-$fn.log"; then
+                n_skip=$((n_skip + 1))
+            else
+                n_pass=$((n_pass + 1))
+            fi
+        done
+        totals="Totals: functions run one by one: $n_pass passed, $n_fail failed, $n_skip skipped, $n_crash crashed"
+        failed="$(printf '%s%s' "$failed" "$crashed" | sed '/^$/d' | sort -u)"
+    fi
+
+    expected="$(expected_failures "$target")"
+    new="$(comm -23 <(echo "$failed" | sed '/^$/d') <(echo "$expected" | sed '/^$/d'))"
+    fixed="$(comm -13 <(echo "$failed" | sed '/^$/d') <(echo "$expected" | sed '/^$/d'))"
+
+    echo "check-autotests: $target: ${totals#Totals: }"
+    [ -n "$failed" ] && echo "$failed" | sed 's/^/  failed: /'
+    if [ -n "$new" ] || [ -n "$fixed" ]; then
+        [ -n "$new" ] && echo "$new" | sed 's/^/  FAIL not expected to fail: /'
+        [ -n "$fixed" ] && echo "$fixed" | sed "s|^|  FAIL expected to fail, but passed (update $LIST): |"
+        echo "check-autotests: $target: FAIL, log: $bdir/run.log"
+        return 1
+    fi
+    echo "check-autotests: $target: PASS"
+}
+
+status=0
+selected="${AUTOTESTS:-}"
+while read -r target dir kind module; do
+    if [ -n "$selected" ]; then
+        case " $selected " in *" $target "*) ;; *) continue ;; esac
+    fi
+    if [ "$module" != "-" ] && [ ! -e "$QT_ZEPHYR_PREFIX/lib/libQt6$module.a" ]; then
+        echo "check-autotests: $target: not run: this Stage 1 has no Qt $module"
+        continue
+    fi
+    check_test "$target" "$dir" "$kind" || status=1
+done < <(tests)
+if [ $status -eq 0 ]; then echo "check-autotests: PASS"; else echo "check-autotests: FAIL"; fi
+exit $status

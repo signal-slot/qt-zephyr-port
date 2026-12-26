@@ -8,6 +8,8 @@
 #                             stage1, native-sim
 #   tools/check.sh threads    not part of the gate: QThread on QEMU (see
 #                             below). tools/replay runs it after the gate.
+#   tools/check.sh autotests  not part of the gate: Qt's own autotests on
+#                             native_sim (see below).
 #
 # The steps exist because a full Stage 1 takes about 15 minutes on 8 cores,
 # more than one command of an unattended agent may take. Each step is safe to
@@ -43,6 +45,13 @@
 #               on dev). Needs qemu-system-aarch64. A branch whose qtbase
 #               has no QThread for Zephyr (6.8) is not checked, and the
 #               step says so.
+#   autotests   Qt's autotests of tools/autotests.txt (qtbase/tests/auto),
+#               built from the sources as they are and run on native_sim
+#               against the Stage 1 install (check-autotests.sh). Needs the
+#               stage1 step. Not in the gate: each test is a firmware of its
+#               own, and the twelve take about 20 minutes, more than one
+#               step may take. It checks what the examples do not: the
+#               behaviour of Qt Core itself on Zephyr.
 #
 # Qt Quick 3D (qtquick3d and the qtquicktimeline it needs) is built in Stage
 # 1: its fork is replayed with the others, and nothing else builds it.
@@ -302,6 +311,13 @@ step_native_sim() {
     QT_ZEPHYR_PREFIX="$PREFIX" BUILD_DIR="$Q6Z_WORK/check" bash "$HERE/check-native-sim.sh"
 }
 
+step_autotests() {
+    host_qt
+    [ -e "$PREFIX/lib/libQt6Test.a" ] || die "autotests: no QtTest in $PREFIX: run the stage1 step first"
+    rm -rf "$Q6Z_WORK/autotests"
+    QT_ZEPHYR_PREFIX="$PREFIX" BUILD_DIR="$Q6Z_WORK/autotests" bash "$HERE/check-autotests.sh"
+}
+
 # The toolchain with C11 threads, kept like the host Qt: under the host root,
 # one per state of tools/toolchain-threads.
 threads_toolchain() {
@@ -357,6 +373,7 @@ case "${1:-all}" in
     stage1)     step_stage1 ;;
     native-sim) step_native_sim ;;
     threads)    step_threads ;;
+    autotests)  step_autotests ;;
     all)        step_sources && step_host_all && step_configure && step_stage1 && step_native_sim ;;
-    *)          echo "usage: check.sh [sources|host|configure|build|stage1|native-sim|threads]" >&2; exit 2 ;;
+    *)          echo "usage: check.sh [sources|host|configure|build|stage1|native-sim|threads|autotests]" >&2; exit 2 ;;
 esac
