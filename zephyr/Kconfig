@@ -232,6 +232,34 @@ config QT_SENSORS
 	  proximity. A backend reads its device with sensor_sample_fetch() at
 	  the QSensor's data rate, in the QSensor's thread.
 
+if QT_NETWORK && ARM64
+
+# Zephyr sizes the stacks of its network threads for 32-bit CPUs. On AArch64
+# (qemu_cortex_a53/smp, examples/network-min: TCP and UDP over loopback, a
+# name lookup, HTTP) these threads used, at most:
+#   net_socket_service  1492 bytes, already at boot (the DNS resolver's
+#                       socket); Zephyr's default is 1200
+#   tcp_work            1332 bytes (TCP timers: retransmissions, delayed
+#                       ACKs); default 1024
+#   rx_q[0]             1732 bytes; default 1792 with DNS_RESOLVER
+# (CONFIG_THREAD_ANALYZER with 16 KiB stacks). Too small a stack overwrites
+# the memory next to it: the scheduler then crashed on CPU 1 in rx_q[0], and
+# UDP and HTTP over loopback did not work. Zephyr after v4.5.0 sets 3072 for
+# rx_q on ARM64 (c86d82d67 "net: ip: increase management and RX thread
+# stacks on ARM64"); the other two are still at the 32-bit sizes there.
+# These defaults come before Zephyr's own, like those of the POSIX pools
+# above.
+configdefault NET_RX_STACK_SIZE
+	default 3072
+
+configdefault NET_TCP_WORKQ_STACK_SIZE
+	default 2048
+
+configdefault NET_SOCKETS_SERVICE_STACK_SIZE
+	default 2048
+
+endif # QT_NETWORK && ARM64
+
 config QT_TLS
 	bool "TLS transport via Zephyr mbedTLS (MQTTS / secure TCP)"
 	default n
