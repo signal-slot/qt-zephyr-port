@@ -1,8 +1,9 @@
 #!/bin/bash
 # check-qemu-threads.sh: QThread on Zephyr, without hardware.
 #
-# Builds examples/qthread-min for QEMU with two Cortex-A53 cores
-# (qemu_cortex_a53/qemu_cortex_a53/smp, CONFIG_QT_THREAD=y) and runs it RUNS
+# Builds examples/qthread-min and examples/concurrent-min (QtConcurrent, when
+# the Stage 1 install has it) for QEMU with two Cortex-A53 cores
+# (qemu_cortex_a53/qemu_cortex_a53/smp, CONFIG_QT_THREAD=y) and runs each RUNS
 # times. A run passes when the test prints PASS. The test depends on the
 # timing of the threads, and some faults showed up only in some runs (one in
 # three, for a pool that was too small), so one run is not enough. Exits 0
@@ -44,42 +45,60 @@ for tool in cmake ninja qemu-system-aarch64; do
     command -v "$tool" > /dev/null || { echo "check-qemu-threads: '$tool' not found" >&2; exit 2; }
 done
 
-echo "check-qemu-threads: building in $BUILD_DIR"
-# -DZEPHYR_MODULES, not ZEPHYR_EXTRA_MODULES: Zephyr reads the latter only
-# inside a west workspace.
-if ! { cmake -GNinja -S "$LAYER/qt-app" -B "$BUILD_DIR" \
-           -DBOARD=qemu_cortex_a53/qemu_cortex_a53/smp \
-           -DZEPHYR_MODULES="$LAYER" -DQT_APP_DIR="$LAYER/examples/qthread-min" \
-           -DQT_HOST_PATH="$QT_HOST_PATH" -DCONFIG_QT_THREAD=y \
-       && ninja -C "$BUILD_DIR"; } > "$BUILD_DIR/build.log" 2>&1; then
-    grep -n "CMake Error\|FAILED\|error:\|undefined reference" "$BUILD_DIR/build.log" | head -20 >&2
-    echo "check-qemu-threads: FAIL (build), log: $BUILD_DIR/build.log"
-    exit 1
-fi
+# The tests: examples/<name>, each built in its own directory and run RUNS
+# times. concurrent-min needs the Stage 1 install to have QtConcurrent
+# (build-qt-zephyr-rpi4.sh builds it with WITH_THREADS=1).
+EXAMPLES="qthread-min"
+[ -f "$QT_ZEPHYR_PREFIX/lib/libQt6Concurrent.a" ] && EXAMPLES="$EXAMPLES concurrent-min"
+extra_args() {
+    case "$1" in
+    concurrent-min) echo "-DCONFIG_QT_CONCURRENT=y" ;;
+    esac
+}
 
-# QEMU does not exit when the application returns: each run ends when PASS or
-# FAIL is printed, or after RUN_SECS.
-pass=0
-for i in $(seq 1 "$RUNS"); do
-    log="$BUILD_DIR/run-$i.log"
-    : > "$log"
-    timeout "$RUN_SECS" ninja -C "$BUILD_DIR" run > "$log" 2>&1 &
-    run_pid=$!
-    while kill -0 $run_pid 2> /dev/null; do
-        # The serial console ends its lines with CR LF.
-        tr -d '\r' < "$log" | grep -aq '^PASS$\|^FAIL$' && break
-        sleep 1
-    done
-    pkill -P $run_pid 2> /dev/null; kill $run_pid 2> /dev/null; wait $run_pid 2> /dev/null
-    pkill -f "qemu-system-aarch64.*$BUILD_DIR/zephyr/zephyr.elf" 2> /dev/null
-    if tr -d '\r' < "$log" | grep -aq '^PASS$'; then
-        pass=$((pass + 1))
-        echo "  run $i: PASS ($(grep -ao 'finished after [0-9]* ms' "$log"))"
-    else
-        echo "  run $i: FAIL, log: $log"
-        grep -a 'FAIL\|TIMEOUT\|failure\|FATAL\|ASSERT\|: no$' "$log" | head -5 | sed 's/^/    /'
+overall=0
+for name in $EXAMPLES; do
+    bdir="$BUILD_DIR/$name"
+    mkdir -p "$bdir" || exit 2
+    echo "== $name"
+    echo "check-qemu-threads: building in $bdir"
+    # -DZEPHYR_MODULES, not ZEPHYR_EXTRA_MODULES: Zephyr reads the latter only
+    # inside a west workspace.
+    if ! { cmake -GNinja -S "$LAYER/qt-app" -B "$bdir" \
+               -DBOARD=qemu_cortex_a53/qemu_cortex_a53/smp \
+               -DZEPHYR_MODULES="$LAYER" -DQT_APP_DIR="$LAYER/examples/$name" \
+               -DQT_HOST_PATH="$QT_HOST_PATH" -DCONFIG_QT_THREAD=y $(extra_args "$name") \
+           && ninja -C "$bdir"; } > "$bdir/build.log" 2>&1; then
+        grep -n "CMake Error\|FAILED\|error:\|undefined reference" "$bdir/build.log" | head -20 >&2
+        echo "check-qemu-threads: $name: FAIL (build), log: $bdir/build.log"
+        overall=1
+        continue
     fi
+
+    # QEMU does not exit when the application returns: each run ends when PASS
+    # or FAIL is printed, Zephyr reports a fatal error, or after RUN_SECS.
+    pass=0
+    for i in $(seq 1 "$RUNS"); do
+        log="$bdir/run-$i.log"
+        : > "$log"
+        timeout "$RUN_SECS" ninja -C "$bdir" run > "$log" 2>&1 &
+        run_pid=$!
+        while kill -0 $run_pid 2> /dev/null; do
+            # The serial console ends its lines with CR LF.
+            tr -d '\r' < "$log" | grep -aq '^PASS$\|^FAIL$\|ZEPHYR FATAL ERROR' && break
+            sleep 1
+        done
+        pkill -P $run_pid 2> /dev/null; kill $run_pid 2> /dev/null; wait $run_pid 2> /dev/null
+        pkill -f "qemu-system-aarch64.*$bdir/zephyr/zephyr.elf" 2> /dev/null
+        if tr -d '\r' < "$log" | grep -aq '^PASS$'; then
+            pass=$((pass + 1))
+            echo "  run $i: PASS ($(grep -ao 'finished after [0-9]* ms' "$log"))"
+        else
+            echo "  run $i: FAIL, log: $log"
+            grep -a 'FAIL\|TIMEOUT\|failure\|FATAL\|ASSERT\|: no$' "$log" | head -5 | sed 's/^/    /'
+        fi
+    done
+    if [ $pass -eq "$RUNS" ]; then echo "check-qemu-threads: $name: PASS ($pass of $RUNS runs)"
+    else echo "check-qemu-threads: $name: FAIL ($pass of $RUNS runs passed)"; overall=1; fi
 done
-if [ $pass -eq "$RUNS" ]; then echo "check-qemu-threads: PASS ($pass of $RUNS runs)"; exit 0; fi
-echo "check-qemu-threads: FAIL ($pass of $RUNS runs passed)"
-exit 1
+exit $overall

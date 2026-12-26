@@ -93,6 +93,18 @@ config QT_SQL
 	  file system and SQLite's Unix file code on Zephyr's POSIX layer:
 	  not checked.
 
+config QT_CONCURRENT
+	bool "Link Qt Concurrent (QtConcurrent::run, mapped, ...)"
+	default n
+	depends on QT_THREAD
+	help
+	  Pull libQt6Concurrent.a in; QFuture, QPromise and QFutureWatcher
+	  are in Qt Core, built with it. Needs a Qt built with threads, as
+	  CONFIG_QT_THREAD says, and with FEATURE_concurrent=ON and
+	  FEATURE_future=ON (build-qt-zephyr-rpi4.sh with WITH_THREADS=1 does).
+	  Without threads Qt's QThreadPool queues a task on the event loop, so
+	  the blocking calls of QtConcurrent would wait for ever.
+
 config QT_THREAD
 	bool "Qt built with threads (FEATURE_thread=ON)"
 	depends on ARCH_HAS_THREAD_LOCAL_STORAGE && TOOLCHAIN_SUPPORTS_THREAD_LOCAL_STORAGE

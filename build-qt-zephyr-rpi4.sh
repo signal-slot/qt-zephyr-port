@@ -23,7 +23,8 @@
 #     from Zephyr in Stage 2 (CONFIG_QT_NETWORK=y, plus the network driver
 #     and stack settings of the application).  The default PREFIX and
 #     BUILD_DIR get a "-net" suffix (after "-gl").
-#   - WITH_THREADS=1: QThread, QMutex, QWaitCondition (FEATURE_thread=ON).
+#   - WITH_THREADS=1: QThread, QMutex, QWaitCondition (FEATURE_thread=ON),
+#     and with them QFuture and QtConcurrent (FEATURE_future, FEATURE_concurrent).
 #     The SDK's libstdc++ has no threads ("Thread model: single"); this needs
 #     a toolchain built with --enable-threads=c11 (tools/toolchain-threads/),
 #     given as ZEPHYR_SDK_INSTALL_DIR.  QThread runs on k_threads; it is
@@ -354,13 +355,14 @@ CMAKE_OPTS=(
     -DFEATURE_system_png=OFF
 
     # Disable features that need OS/host services we don't have on Zephyr.
-    -DFEATURE_concurrent=OFF
+    # QFuture and QtConcurrent are built with threads, where tasks run in parallel (WITH_THREADS).
+    -DFEATURE_concurrent=$([ "$WITH_THREADS" = "1" ] && echo ON || echo OFF)
     -DFEATURE_dbus=OFF
     -DFEATURE_dlopen=OFF
     -DFEATURE_eventfd=OFF
     -DFEATURE_filesystemwatcher=OFF
     -DFEATURE_fontconfig=OFF
-    -DFEATURE_future=OFF
+    -DFEATURE_future=$([ "$WITH_THREADS" = "1" ] && echo ON || echo OFF)
     -DFEATURE_glib=OFF
     -DFEATURE_icu=OFF
     -DFEATURE_jpeg=ON

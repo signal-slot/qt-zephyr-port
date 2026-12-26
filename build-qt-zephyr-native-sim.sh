@@ -180,12 +180,14 @@ CMAKE_OPTS=(
     -DFEATURE_system_png=OFF
 
     # Disable features that need OS/host services we don't have on Zephyr.
-    # QtConcurrent needs threads: its thread engine uses QSemaphore, which
-    # Qt Core builds only with FEATURE_thread (a build without it fails to
-    # link). Qt's threads on Zephyr are checked on QEMU (tools/check.sh
+    # QtConcurrent: off. Qt's QThreadPool without threads does not run a
+    # task in the calling thread: it queues the task on the event loop, so
+    # a blocking call (result(), waitForFinished(), blockingMap()) of
+    # QtConcurrent waits for a task that only the waiting thread could run.
+    # QtConcurrent is for threads, which are checked on QEMU (tools/check.sh
     # threads), not here: QMutex and QWaitCondition call pthread, which is
     # Zephyr's POSIX layer on a board but glibc here, and a glibc lock that
-    # blocks stops the whole simulator, as it has one running thread.
+    # blocks stops the simulator, which has one running thread.
     -DFEATURE_concurrent=OFF
     -DFEATURE_dbus=OFF
     -DFEATURE_dlopen=OFF
