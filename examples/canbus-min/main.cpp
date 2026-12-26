@@ -1,9 +1,10 @@
-// QCanBus on Zephyr's emulated CAN controller can_loopback0.
+// QCanBus on Zephyr's emulated CAN controller can_loopback0, or the one
+// CANBUS_MIN_CONTROLLER names (CMakeLists.txt).
 //
 // In CAN_MODE_LOOPBACK the controller gives every receive filter the frames
-// sent; in its normal mode it sends them to no one, as a bus where no other
-// node listens. Each check prints one line ending in "yes" or "no", then
-// PASS when all said yes.
+// sent; in its normal mode can_loopback0 sends them to no one, as a bus
+// where no other node listens. Each check prints one line ending in "yes"
+// or "no", then PASS when all said yes.
 
 #include <QCanBus>
 #include <QCanBusDevice>
@@ -18,7 +19,7 @@
 #include <memory>
 
 static const char *Plugin = "zephyrcan";
-static const char *Controller = "can_loopback0";
+static const char *Controller = CANBUS_MIN_CONTROLLER;
 // Zephyr's CAN_MODE_LOOPBACK (zephyr/drivers/can.h), for UserKey.
 static const unsigned ZephyrModeLoopback = 1u << 0;
 
@@ -150,7 +151,8 @@ static void checkDevices()
         if (info.name() == QLatin1StringView(Controller) && info.hasFlexibleDataRate())
             found = true;
     }
-    report("availableDevices lists can_loopback0 with CAN FD", found,
+    const QByteArray what = QByteArray("availableDevices lists ") + Controller + " with CAN FD";
+    report(what.constData(), found,
            QStringLiteral("(%1%2)").arg(names.join(QLatin1Char(' ')), error));
 }
 
@@ -261,6 +263,9 @@ int main(int argc, char *argv[])
            detail);
     a.device->disconnectDevice();
 
+#if !CANBUS_MIN_NORMAL_MODE
+    std::printf("normal mode: not checked (CANBUS_MIN_NORMAL_MODE is off)\n");
+#else
     // Normal mode: the controller sends to no one, so frames come back only
     // as the local echo of ReceiveOwnKey (to the sender) and LoopbackKey (to
     // the other device on the controller).
@@ -297,6 +302,7 @@ int main(int argc, char *argv[])
     a.device->disconnectDevice();
     report("disconnected", a.device->state() == QCanBusDevice::UnconnectedState
                    && b.device->state() == QCanBusDevice::UnconnectedState);
+#endif
 
     std::printf("finished after %lld ms\n%s\n", elapsed.elapsed(), s_allPassed ? "PASS" : "FAIL");
     std::fflush(stdout);

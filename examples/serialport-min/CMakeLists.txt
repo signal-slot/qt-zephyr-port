@@ -1,5 +1,5 @@
 # serialport-min: QSerialPort on two of Zephyr's emulated UARTs (the
-# devicetree overlay native_sim.overlay). Sends and receives through the
+# devicetree overlay emul.overlay). Sends and receives through the
 # loopback UART with the event loop and with the waitFor...() functions,
 # checks a limited read buffer, the settings and that a port opens once.
 # Prints PASS or FAIL. tools/check-native-sim.sh runs it.

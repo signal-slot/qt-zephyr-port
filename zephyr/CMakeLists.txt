@@ -513,8 +513,23 @@ if(CONFIG_QT_CANBUS)
     endif()
     if(NOT EXISTS "${QT_ZEPHYR_PREFIX}/lib/libQt6SerialBus.a")
         message(FATAL_ERROR "qt-zephyr-port: CONFIG_QT_CANBUS=y needs QtSerialBus in "
-            "${QT_ZEPHYR_PREFIX}; build Stage 1 with qtserialbus in QT_SUBMODULES "
-            "and WITH_NETWORK=1.")
+            "${QT_ZEPHYR_PREFIX}; build Stage 1 with qtserialbus in QT_SUBMODULES.")
+    endif()
+    # QtSerialBus links QtNetwork only for Modbus TCP (its feature
+    # modbus-tcp, on when Stage 1 had QtNetwork). A qtserialbus without
+    # that feature always needs QtNetwork. The board link ignores
+    # unresolved symbols, so a missing QtNetwork would fault at run time,
+    # not fail here.
+    file(STRINGS "${QT_ZEPHYR_PREFIX}/include/QtSerialBus/qtserialbus-config.h"
+        _qz_modbus_tcp REGEX "^#define QT_FEATURE_modbus_tcp ")
+    if(NOT _qz_modbus_tcp OR _qz_modbus_tcp MATCHES " 1$")
+        if(NOT EXISTS "${QT_ZEPHYR_PREFIX}/lib/libQt6Network.a")
+            message(FATAL_ERROR "qt-zephyr-port: the QtSerialBus in ${QT_ZEPHYR_PREFIX} "
+                "needs QtNetwork (Modbus TCP), which is not there.")
+        endif()
+        set(_qz_canbus_network "${QT_ZEPHYR_PREFIX}/lib/libQt6Network.a")
+    else()
+        set(_qz_canbus_network "")
     endif()
     set(_qz_canbus_moc "${CMAKE_CURRENT_BINARY_DIR}/qz_moc_canbus")
     file(MAKE_DIRECTORY "${_qz_canbus_moc}")
@@ -547,7 +562,7 @@ if(CONFIG_QT_CANBUS)
     )
     target_link_libraries(app PRIVATE
         "${QT_ZEPHYR_PREFIX}/lib/libQt6SerialBus.a"
-        "${QT_ZEPHYR_PREFIX}/lib/libQt6Network.a"
+        ${_qz_canbus_network}
     )
 endif()
 

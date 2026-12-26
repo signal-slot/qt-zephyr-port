@@ -1,6 +1,8 @@
 /*
- * Two emulated UARTs for serialport-min. The device name of each, and so
- * its QSerialPort port name, is its node name.
+ * Two emulated UARTs for serialport-min. They are Zephyr software
+ * (CONFIG_EMUL), so any board can have them: native_sim, the RT1170.
+ * The device name of each, and so its QSerialPort port name, is its
+ * node name.
  * - uart-emul0 is wired back to itself: what is sent comes back.
  * - uart-emul1 is not: what is sent goes nowhere.
  * emul_wire.c empties their transmit FIFOs. Like a hardware UART, each

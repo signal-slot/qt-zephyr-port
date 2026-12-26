@@ -1,6 +1,8 @@
 /*
- * Two emulated sensors for sensors-min. Their values are set by
- * emul_values.c; a channel it does not set has no value.
+ * Two emulated sensors for sensors-min. They are Zephyr software
+ * (CONFIG_EMUL), so any board can have them: native_sim, the RT1170.
+ * Their values are set by emul_values.c; a channel it does not set has
+ * no value.
  * - motion: an accelerometer, a gyroscope, a magnetometer.
  * - weather: temperature, pressure, humidity, light, proximity.
  */

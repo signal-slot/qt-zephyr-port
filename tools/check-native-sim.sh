@@ -69,9 +69,9 @@ extra_args() {
     canbus-min) echo "$CORE_ONLY -DCONFIG_QT_CANBUS=y -DCONFIG_CAN_FD_MODE=y -DCONFIG_CAN_ACCEPT_RTR=y" ;;
     # CONFIG_EMUL: Zephyr's emulated UART (zephyr,uart-emul) depends on it.
     serialport-min) echo "$CORE_ONLY -DCONFIG_QT_SERIALPORT=y -DCONFIG_EMUL=y
-                          -DEXTRA_DTC_OVERLAY_FILE=$LAYER/examples/serialport-min/native_sim.overlay" ;;
+                          -DEXTRA_DTC_OVERLAY_FILE=$LAYER/examples/serialport-min/emul.overlay" ;;
     sensors-min) echo "$CORE_ONLY -DCONFIG_QT_SENSORS=y
-                       -DEXTRA_DTC_OVERLAY_FILE=$LAYER/examples/sensors-min/native_sim.overlay" ;;
+                       -DEXTRA_DTC_OVERLAY_FILE=$LAYER/examples/sensors-min/emul.overlay" ;;
     esac
 }
 

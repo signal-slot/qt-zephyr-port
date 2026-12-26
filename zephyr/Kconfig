@@ -170,8 +170,8 @@ config QT_CANBUS
 	  qtserialbus-for-zephyr (src/plugins/canbus/zephyrcan) into the
 	  firmware. QCanBus::createDevice("zephyrcan", name) opens the CAN
 	  controller whose Zephyr device has that name. Needs a Qt built with
-	  QtSerialBus, which needs QtNetwork (WITH_NETWORK=1 of the Stage 1
-	  script); the firmware does not need Zephyr's network stack for it.
+	  QtSerialBus. QtSerialBus needs QtNetwork only for Modbus TCP (its
+	  feature modbus-tcp), and the firmware links it only then.
 
 config QT_CANBUS_RX_QUEUE_LEN
 	int "CAN frames that may wait for the Qt event loop"

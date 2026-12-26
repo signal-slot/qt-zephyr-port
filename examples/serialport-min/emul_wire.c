@@ -1,5 +1,5 @@
 /*
- * The wire of the emulated UARTs of native_sim.overlay. A UART's transmit
+ * The wire of the emulated UARTs of emul.overlay. A UART's transmit
  * FIFO empties as the bytes go out on the wire; uart-emul's does not empty
  * by itself (with the interrupt driven API it also does not in loopback,
  * where it has copied the bytes to the receive FIFO already), and once full
