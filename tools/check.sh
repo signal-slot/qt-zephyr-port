@@ -33,9 +33,13 @@
 #   native-sim  Stage 2, run under Xvfb, compare pixels (check-native-sim.sh)
 #   threads     the toolchain with C11 threads (tools/toolchain-threads,
 #               built once and kept, like the host Qt), Stage 1 for AArch64
-#               with threads (build-qt-zephyr-rpi4.sh WITH_THREADS=1) and
-#               examples/qthread-min on QEMU, THREAD_RUNS times
-#               (check-qemu-threads.sh). About 35 minutes, in one command:
+#               with threads and QtNetwork (build-qt-zephyr-rpi4.sh
+#               WITH_THREADS=1 WITH_NETWORK=1), examples/qthread-min on QEMU,
+#               THREAD_RUNS times (check-qemu-threads.sh), and
+#               examples/network-min on QEMU, NETWORK_RUNS times, over
+#               Zephyr's loopback interface (check-qemu-network.sh): native_sim
+#               does not check QtNetwork, since there Qt calls glibc's sockets,
+#               not Zephyr's. About 35 minutes, in one command:
 #               too long for a command of an agent. native_sim builds Qt
 #               without threads and links against glibc, so a change that
 #               breaks QThread, or uses a function Zephyr's POSIX layer does
@@ -73,6 +77,7 @@
 #   ZEPHYR_BASE    Zephyr sources
 #   BUILD_SLICE_SECS  how long one `build` step may run (default 420)
 #   THREAD_RUNS    runs of the QEMU test in the threads step (default 10)
+#   NETWORK_RUNS   runs of the QEMU network test in the threads step (default 3)
 
 set -u
 
@@ -339,14 +344,16 @@ step_threads() {
     sdk="$(threads_toolchain)" || exit 1
     say "threads: toolchain $sdk"
     rm -rf "$tp" "$tb"
-    ZEPHYR_SDK_INSTALL_DIR="$sdk" PREFIX="$tp" BUILD_DIR="$tb" WITH_THREADS=1 \
+    ZEPHYR_SDK_INSTALL_DIR="$sdk" PREFIX="$tp" BUILD_DIR="$tb" WITH_THREADS=1 WITH_NETWORK=1 \
         logged "$Q6Z_WORK/threads-stage1.log" bash "$LAYER/build-qt-zephyr-rpi4.sh"
     rm -rf "$tb"
     say "threads: Stage 1 for AArch64 ok ($(find "$tp/lib" -maxdepth 1 -name '*.a' | wc -l) static libraries)"
-    rm -rf "$Q6Z_WORK/qemu"
+    rm -rf "$Q6Z_WORK/qemu" "$Q6Z_WORK/qemu-network"
     QT_ZEPHYR_PREFIX="$tp" ZEPHYR_SDK_INSTALL_DIR="$sdk" BUILD_DIR="$Q6Z_WORK/qemu" RUNS="${THREAD_RUNS:-10}" \
         bash "$HERE/check-qemu-threads.sh" || die "threads: QEMU (logs: $Q6Z_WORK/qemu)"
-    rm -rf "$tp" "$Q6Z_WORK/qemu"
+    QT_ZEPHYR_PREFIX="$tp" ZEPHYR_SDK_INSTALL_DIR="$sdk" BUILD_DIR="$Q6Z_WORK/qemu-network" RUNS="${NETWORK_RUNS:-3}" \
+        bash "$HERE/check-qemu-network.sh" || die "threads: QEMU network (logs: $Q6Z_WORK/qemu-network)"
+    rm -rf "$tp" "$Q6Z_WORK/qemu" "$Q6Z_WORK/qemu-network"
 }
 
 case "${1:-all}" in
