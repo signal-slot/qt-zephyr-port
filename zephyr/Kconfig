@@ -161,6 +161,77 @@ config QT_NETWORK
 	  (QSslSocket / QDtls) is gated separately on CONFIG_QT_NETWORK_TLS
 	  -- not yet implemented.
 
+config QT_CANBUS
+	bool "Qt Serial Bus: CAN (QCanBus) on Zephyr's CAN API"
+	default n
+	select CAN
+	help
+	  Link libQt6SerialBus.a and compile the "zephyrcan" QCanBus plugin of
+	  qtserialbus-for-zephyr (src/plugins/canbus/zephyrcan) into the
+	  firmware. QCanBus::createDevice("zephyrcan", name) opens the CAN
+	  controller whose Zephyr device has that name. Needs a Qt built with
+	  QtSerialBus, which needs QtNetwork (WITH_NETWORK=1 of the Stage 1
+	  script); the firmware does not need Zephyr's network stack for it.
+
+config QT_CANBUS_RX_QUEUE_LEN
+	int "CAN frames that may wait for the Qt event loop"
+	default 64
+	depends on QT_CANBUS
+	help
+	  Frames the controller received, kept until the event loop of the
+	  device's thread runs. A frame that finds the queue full is lost and
+	  the device reports a ReadError. An entry takes 88 bytes with CAN FD
+	  (CONFIG_CAN_FD_MODE), 32 without.
+
+config QT_SERIALPORT
+	bool "Qt Serial Port: QSerialPort on Zephyr's UART API"
+	default n
+	select SERIAL
+	select UART_INTERRUPT_DRIVEN
+	select RING_BUFFER
+	help
+	  Link libQt6SerialPort.a and compile the Zephyr backend of
+	  qtserialport-for-zephyr (src/serialport/qserialport_zephyr.cpp) into
+	  the firmware. A port is a UART device, named as its Zephyr device
+	  is; QSerialPortInfo::availablePorts() lists them. The UART driver
+	  must have the interrupt driven API. Changing the baud rate and the
+	  other settings needs CONFIG_UART_USE_RUNTIME_CONFIGURE (on by
+	  default) and a driver that can; the DTR and RTS lines need
+	  CONFIG_UART_LINE_CTRL. Zephyr's UART API has no break and no
+	  software (XON/XOFF) flow control, so QSerialPort reports those as
+	  UnsupportedOperationError.
+
+config QT_SERIALPORT_RX_BUFFER_SIZE
+	int "Bytes a serial port receives before the Qt event loop runs"
+	default 1024
+	depends on QT_SERIALPORT
+	help
+	  Per open port. When it is full, the UART's receive interrupt is
+	  turned off until the event loop has taken bytes out, so with
+	  hardware flow control the sender waits, and without it the UART
+	  overruns (a ReadError).
+
+config QT_SERIALPORT_TX_BUFFER_SIZE
+	int "Bytes a serial port has handed to its UART's interrupt handler"
+	default 1024
+	depends on QT_SERIALPORT
+	help
+	  Per open port. Bytes written beyond it wait in QSerialPort's own
+	  write buffer.
+
+config QT_SENSORS
+	bool "Qt Sensors: QSensor on Zephyr's sensor drivers"
+	default n
+	select SENSOR
+	help
+	  Link libQt6Sensors.a and compile the "zephyr" QtSensors plugin of
+	  qtsensors-for-zephyr (src/plugins/sensors/zephyr) into the firmware.
+	  Each sensor device becomes a backend "zephyr.<device name>" of every
+	  QtSensors type it has channels for: accelerometer, gyroscope,
+	  magnetometer, ambient temperature, pressure, humidity, light and
+	  proximity. A backend reads its device with sensor_sample_fetch() at
+	  the QSensor's data rate, in the QSensor's thread.
+
 config QT_TLS
 	bool "TLS transport via Zephyr mbedTLS (MQTTS / secure TCP)"
 	default n

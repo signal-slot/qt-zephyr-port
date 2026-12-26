@@ -82,7 +82,7 @@ LAYER="$(dirname "$HERE")"
 : "${ZEPHYR_BASE:?set ZEPHYR_BASE to the Zephyr sources}"
 QT_BRANCH="${QT_BRANCH:-dev}"
 SUPER_URL=https://github.com/signal-slot/qt6-for-zephyr.git
-SUBMODULES="qtbase qtdeclarative qtshadertools qtsvg qtquicktimeline qtquick3d"
+SUBMODULES="qtbase qtdeclarative qtshadertools qtsvg qtquicktimeline qtquick3d qtserialbus qtserialport qtsensors"
 # The modules Stage 1 builds (build-qt-zephyr-native-sim.sh, QT_SUBMODULES).
 STAGE1_MODULES="qtbase;qtdeclarative;qtsvg;qtshadertools;qtquicktimeline;qtquick3d"
 mkdir -p "$Q6Z_WORK" || exit 2
@@ -95,6 +95,24 @@ export QT_SOURCE_DIR ZEPHYR_BASE
 
 say() { echo "check: $*"; }
 die() { echo "check: FAIL: $*" >&2; exit 1; }
+
+# Modules whose fork has Zephyr support, built when it does; a branch whose
+# fork does not have it yet builds what it built before. tools/check-native-sim.sh
+# tests them by the same marks.
+# - QtSerialBus with the "zephyrcan" plugin of qtserialbus-for-zephyr. It
+#   needs QtNetwork, so both come together.
+# - QtSerialPort with the Zephyr backend of qtserialport-for-zephyr.
+# - QtSensors with the "zephyr" plugin of qtsensors-for-zephyr.
+has_canbus() { [ -d "$QT_SOURCE_DIR/qtserialbus/src/plugins/canbus/zephyrcan" ]; }
+has_serialport() { [ -f "$QT_SOURCE_DIR/qtserialport/src/serialport/qserialport_zephyr.cpp" ]; }
+has_sensors() { [ -d "$QT_SOURCE_DIR/qtsensors/src/plugins/sensors/zephyr" ]; }
+stage1_modules() {
+    local modules="$STAGE1_MODULES"
+    if has_canbus; then modules="$modules;qtserialbus"; fi
+    if has_serialport; then modules="$modules;qtserialport"; fi
+    if has_sensors; then modules="$modules;qtsensors"; fi
+    echo "$modules"
+}
 
 # Run a command with its output in a log; on failure show the lines that
 # name the fault and the end of the log.
@@ -245,7 +263,8 @@ step_host_all() {
 
 step_configure() {
     host_qt
-    PREFIX="$PREFIX" BUILD_DIR="$BUILD_DIR" CONFIGURE_ONLY=1 QT_SUBMODULES="$STAGE1_MODULES" \
+    PREFIX="$PREFIX" BUILD_DIR="$BUILD_DIR" CONFIGURE_ONLY=1 QT_SUBMODULES="$(stage1_modules)" \
+        WITH_NETWORK="$(has_canbus && echo 1 || echo 0)" \
         logged "$Q6Z_WORK/configure.log" bash "$LAYER/build-qt-zephyr-native-sim.sh"
     say "configure: ok (host Qt: $QT_HOST_PATH)"
 }

@@ -500,6 +500,126 @@ if(CONFIG_QT_SQL)
     )
 endif()
 
+# CAN (CONFIG_QT_CANBUS): QtSerialBus and the "zephyrcan" QCanBus plugin of
+# qtserialbus-for-zephyr. The plugin needs Zephyr's headers, so qtserialbus's
+# own build (Stage 1) leaves it out and it is compiled here, like the event
+# dispatcher, with its moc made at configure time.
+if(CONFIG_QT_CANBUS)
+    set(_qz_canbus_dir "${QT_SOURCE_DIR}/qtserialbus/src/plugins/canbus/zephyrcan")
+    if(NOT EXISTS "${_qz_canbus_dir}/main.cpp")
+        message(FATAL_ERROR "qt-zephyr-port: CONFIG_QT_CANBUS=y needs the zephyrcan "
+            "plugin of qtserialbus-for-zephyr, which ${QT_SOURCE_DIR}/qtserialbus "
+            "does not have (${_qz_canbus_dir}).")
+    endif()
+    if(NOT EXISTS "${QT_ZEPHYR_PREFIX}/lib/libQt6SerialBus.a")
+        message(FATAL_ERROR "qt-zephyr-port: CONFIG_QT_CANBUS=y needs QtSerialBus in "
+            "${QT_ZEPHYR_PREFIX}; build Stage 1 with qtserialbus in QT_SUBMODULES "
+            "and WITH_NETWORK=1.")
+    endif()
+    set(_qz_canbus_moc "${CMAKE_CURRENT_BINARY_DIR}/qz_moc_canbus")
+    file(MAKE_DIRECTORY "${_qz_canbus_moc}")
+    # moc reads the headers for Q_INTERFACES (QCanBusFactory's
+    # Q_DECLARE_INTERFACE), so it needs their paths.
+    execute_process(
+        COMMAND "${QZ_MOC}" "${_qz_canbus_dir}/main.cpp" -o "${_qz_canbus_moc}/main.moc"
+                "-I${_qz_canbus_dir}" "-I${QT_ZEPHYR_PREFIX}/include"
+                "-I${QT_ZEPHYR_PREFIX}/include/QtCore" "-I${QT_ZEPHYR_PREFIX}/include/QtSerialBus"
+        RESULT_VARIABLE _qz_moc_rc)
+    if(NOT _qz_moc_rc EQUAL 0)
+        message(FATAL_ERROR "qt-zephyr-port: moc failed (${_qz_moc_rc}) for "
+            "${_qz_canbus_dir}/main.cpp")
+    endif()
+    # A change of the plugin's main.cpp or plugin.json runs moc again.
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+        "${_qz_canbus_dir}/main.cpp" "${_qz_canbus_dir}/plugin.json")
+    set_property(SOURCE "${_qz_canbus_dir}/main.cpp" TARGET_DIRECTORY app
+        APPEND PROPERTY INCLUDE_DIRECTORIES "${_qz_canbus_moc}")
+    # A static plugin: moc's code then defines qt_static_plugin_<class>(),
+    # which Q_IMPORT_PLUGIN refers to.
+    set_property(SOURCE "${_qz_canbus_dir}/main.cpp" TARGET_DIRECTORY app
+        APPEND PROPERTY COMPILE_DEFINITIONS QT_STATICPLUGIN)
+    target_include_directories(app PRIVATE "${QT_ZEPHYR_PREFIX}/include/QtSerialBus")
+    target_sources(app PRIVATE
+        "${_qz_canbus_dir}/main.cpp"
+        "${_qz_canbus_dir}/zephyrcanbackend.cpp"
+        "${_qz_canbus_dir}/zephyrcan_devices.c"
+        "${CMAKE_CURRENT_LIST_DIR}/../src/qzephyr_canbus_plugin_import.cpp"
+    )
+    target_link_libraries(app PRIVATE
+        "${QT_ZEPHYR_PREFIX}/lib/libQt6SerialBus.a"
+        "${QT_ZEPHYR_PREFIX}/lib/libQt6Network.a"
+    )
+endif()
+
+if(CONFIG_QT_SERIALPORT)
+    # QSerialPort's Zephyr backend needs Zephyr's headers, so it is compiled
+    # here; Stage 1 builds the rest of QtSerialPort.
+    set(_qz_serialport_dir "${QT_SOURCE_DIR}/qtserialport/src/serialport")
+    if(NOT EXISTS "${_qz_serialport_dir}/qserialport_zephyr.cpp")
+        message(FATAL_ERROR "qt-zephyr-port: CONFIG_QT_SERIALPORT=y needs the Zephyr "
+            "backend of qtserialport-for-zephyr, which ${QT_SOURCE_DIR}/qtserialport "
+            "does not have (${_qz_serialport_dir}/qserialport_zephyr.cpp).")
+    endif()
+    if(NOT EXISTS "${QT_ZEPHYR_PREFIX}/lib/libQt6SerialPort.a")
+        message(FATAL_ERROR "qt-zephyr-port: CONFIG_QT_SERIALPORT=y needs QtSerialPort in "
+            "${QT_ZEPHYR_PREFIX}; build Stage 1 with qtserialport in QT_SUBMODULES.")
+    endif()
+    _qza_module_private_dir(QtSerialPort _qza_serialport_private)
+    target_include_directories(app PRIVATE
+        "${QT_ZEPHYR_PREFIX}/include/QtSerialPort"
+        "${_qza_serialport_private}"
+        "${_qza_serialport_private}/QtSerialPort"
+    )
+    target_sources(app PRIVATE
+        "${_qz_serialport_dir}/qserialport_zephyr.cpp"
+        "${_qz_serialport_dir}/qserialport_zephyr_devices.c"
+    )
+    target_link_libraries(app PRIVATE "${QT_ZEPHYR_PREFIX}/lib/libQt6SerialPort.a")
+endif()
+
+if(CONFIG_QT_SENSORS)
+    set(_qz_sensors_dir "${QT_SOURCE_DIR}/qtsensors/src/plugins/sensors/zephyr")
+    if(NOT EXISTS "${_qz_sensors_dir}/main.cpp")
+        message(FATAL_ERROR "qt-zephyr-port: CONFIG_QT_SENSORS=y needs the zephyr "
+            "plugin of qtsensors-for-zephyr, which ${QT_SOURCE_DIR}/qtsensors "
+            "does not have (${_qz_sensors_dir}).")
+    endif()
+    if(NOT EXISTS "${QT_ZEPHYR_PREFIX}/lib/libQt6Sensors.a")
+        message(FATAL_ERROR "qt-zephyr-port: CONFIG_QT_SENSORS=y needs QtSensors in "
+            "${QT_ZEPHYR_PREFIX}; build Stage 1 with qtsensors in QT_SUBMODULES.")
+    endif()
+    set(_qz_sensors_moc "${CMAKE_CURRENT_BINARY_DIR}/qz_moc_sensors")
+    file(MAKE_DIRECTORY "${_qz_sensors_moc}")
+    # moc reads the headers for Q_INTERFACES (QSensorPluginInterface's
+    # Q_DECLARE_INTERFACE), so it needs their paths.
+    execute_process(
+        COMMAND "${QZ_MOC}" "${_qz_sensors_dir}/main.cpp" -o "${_qz_sensors_moc}/main.moc"
+                "-I${_qz_sensors_dir}" "-I${QT_ZEPHYR_PREFIX}/include"
+                "-I${QT_ZEPHYR_PREFIX}/include/QtCore" "-I${QT_ZEPHYR_PREFIX}/include/QtSensors"
+        RESULT_VARIABLE _qz_moc_rc)
+    if(NOT _qz_moc_rc EQUAL 0)
+        message(FATAL_ERROR "qt-zephyr-port: moc failed (${_qz_moc_rc}) for "
+            "${_qz_sensors_dir}/main.cpp")
+    endif()
+    # A change of the plugin's main.cpp or plugin.json runs moc again.
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+        "${_qz_sensors_dir}/main.cpp" "${_qz_sensors_dir}/plugin.json")
+    set_property(SOURCE "${_qz_sensors_dir}/main.cpp" TARGET_DIRECTORY app
+        APPEND PROPERTY INCLUDE_DIRECTORIES "${_qz_sensors_moc}")
+    # A static plugin: moc's code then defines qt_static_plugin_<class>(),
+    # which Q_IMPORT_PLUGIN refers to.
+    set_property(SOURCE "${_qz_sensors_dir}/main.cpp" TARGET_DIRECTORY app
+        APPEND PROPERTY COMPILE_DEFINITIONS QT_STATICPLUGIN)
+    target_include_directories(app PRIVATE "${QT_ZEPHYR_PREFIX}/include/QtSensors")
+    target_sources(app PRIVATE
+        "${_qz_sensors_dir}/main.cpp"
+        "${_qz_sensors_dir}/zephyrsensorbackend.cpp"
+        "${_qz_sensors_dir}/zephyrsensor_devices.c"
+        "${CMAKE_CURRENT_LIST_DIR}/../src/qzephyr_sensors_plugin_import.cpp"
+    )
+    target_link_libraries(app PRIVATE "${QT_ZEPHYR_PREFIX}/lib/libQt6Sensors.a")
+endif()
+
 if(CONFIG_QT_NETWORK)
     _qza_module_private_dir(QtNetwork _qza_network_private)
     target_include_directories(app PRIVATE

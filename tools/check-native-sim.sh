@@ -7,6 +7,18 @@
 # examples/<name>/pixels.txt. Prints one line per point and PASS or FAIL per
 # example; exits 0 only when every point of every example matches.
 #
+# An example without pixels.txt has no screen to check: it tests itself and
+# prints a line "PASS" or "FAIL", which decides. Such are
+# - examples/canbus-min: QCanBus on Zephyr's emulated controller
+#   can_loopback0, checked when the qtserialbus of QT_SOURCE_DIR has the
+#   zephyrcan plugin;
+# - examples/serialport-min: QSerialPort on two emulated UARTs of the
+#   example's devicetree overlay, checked when the qtserialport of
+#   QT_SOURCE_DIR has the Zephyr backend;
+# - examples/sensors-min: QSensor on two emulated sensors of the example's
+#   devicetree overlay, checked when the qtsensors of QT_SOURCE_DIR has the
+#   zephyr plugin.
+#
 # Needs: a Stage 1 install made by build-qt-zephyr-native-sim.sh, Zephyr's
 # Python requirements on PATH (the environment `west build` runs in), SDL2
 # development files, Xvfb and ImageMagick (`import`, `convert`).
@@ -43,9 +55,23 @@ done
 # in examples/<name>/pixels.txt, one "x,y colour description" per line.
 # EXTRA_CMAKE_ARGS: what the example needs beyond the defaults of qt-app/.
 EXAMPLES="quick-min widgets-min"
+[ -d "$QT_SOURCE_DIR/qtserialbus/src/plugins/canbus/zephyrcan" ] && EXAMPLES="$EXAMPLES canbus-min"
+[ -f "$QT_SOURCE_DIR/qtserialport/src/serialport/qserialport_zephyr.cpp" ] \
+    && EXAMPLES="$EXAMPLES serialport-min"
+[ -d "$QT_SOURCE_DIR/qtsensors/src/plugins/sensors/zephyr" ] && EXAMPLES="$EXAMPLES sensors-min"
+# A Qt Core application: no Qt GUI, QML or fonts.
+CORE_ONLY="-DCONFIG_QT_GUI=n -DCONFIG_QT_QML=n -DCONFIG_QT_QUICK_CONTROLS=n -DCONFIG_QT_SVG=n
+           -DCONFIG_QT_EMBEDDED_ROBOTO_FONT=n"
 extra_args() {
     case "$1" in
     widgets-min) echo "-DCONFIG_QT_WIDGETS=y" ;;
+    # CAN_ACCEPT_RTR: Zephyr's controllers drop remote frames without it.
+    canbus-min) echo "$CORE_ONLY -DCONFIG_QT_CANBUS=y -DCONFIG_CAN_FD_MODE=y -DCONFIG_CAN_ACCEPT_RTR=y" ;;
+    # CONFIG_EMUL: Zephyr's emulated UART (zephyr,uart-emul) depends on it.
+    serialport-min) echo "$CORE_ONLY -DCONFIG_QT_SERIALPORT=y -DCONFIG_EMUL=y
+                          -DEXTRA_DTC_OVERLAY_FILE=$LAYER/examples/serialport-min/native_sim.overlay" ;;
+    sensors-min) echo "$CORE_ONLY -DCONFIG_QT_SENSORS=y
+                       -DEXTRA_DTC_OVERLAY_FILE=$LAYER/examples/sensors-min/native_sim.overlay" ;;
     esac
 }
 
@@ -80,26 +106,42 @@ check_example() { # name
 
     # -stop_at: the simulator ends by itself. Killing it instead makes Zephyr
     # print "programming error: nsif_cpu0_irq_raised_from_sw ...".
-    DISPLAY=":$XDISPLAY" "$bdir/zephyr/zephyr.exe" -stop_at=12 > "$bdir/run.log" 2>&1 &
-    local exe_pid=$!
-    sleep 8
-    DISPLAY=":$XDISPLAY" import -window root "$shot" 2>> "$bdir/run.log"
-    wait $exe_pid
-    local run_rc=$?
+    if [ ! -e "$dir/pixels.txt" ]; then
+        # Tests itself; it has 20 s (simulated, which native_sim runs in
+        # real time) to print PASS or FAIL.
+        DISPLAY=":$XDISPLAY" "$bdir/zephyr/zephyr.exe" -stop_at=20 > "$bdir/run.log" 2>&1
+        local run_rc=$?
+        grep -a ': yes\|: no' "$bdir/run.log" | sed 's/^/  /'
+        if ! grep -aqx 'PASS' "$bdir/run.log"; then
+            echo "  FAIL the test did not print PASS"
+            fail=1
+        fi
+    else
+        DISPLAY=":$XDISPLAY" "$bdir/zephyr/zephyr.exe" -stop_at=12 > "$bdir/run.log" 2>&1 &
+        local exe_pid=$!
+        sleep 8
+        DISPLAY=":$XDISPLAY" import -window root "$shot" 2>> "$bdir/run.log"
+        wait $exe_pid
+        local run_rc=$?
 
-    while read -r x_y want what; do
-        case "$x_y" in ""|"#"*) continue ;; esac
-        got="$(convert "$shot" -format "%[pixel:p{$x_y}]" info: 2> /dev/null)"
-        if [ "$got" = "$want" ]; then echo "  ok   $what at $x_y: $got"
-        else echo "  FAIL $what at $x_y: $got, expected $want"; fail=1; fi
-    done < "$dir/pixels.txt"
+        while read -r x_y want what; do
+            case "$x_y" in ""|"#"*) continue ;; esac
+            got="$(convert "$shot" -format "%[pixel:p{$x_y}]" info: 2> /dev/null)"
+            if [ "$got" = "$want" ]; then echo "  ok   $what at $x_y: $got"
+            else echo "  FAIL $what at $x_y: $got, expected $want"; fail=1; fi
+        done < "$dir/pixels.txt"
+    fi
 
     [ $run_rc -eq 0 ] || { echo "  FAIL zephyr.exe exited with $run_rc"; fail=1; }
     if grep -q "programming error\|FATAL\|ASSERT" "$bdir/run.log"; then
         echo "  FAIL the run log has an error:"; grep "programming error\|FATAL\|ASSERT" "$bdir/run.log" | head -5; fail=1
     fi
-    if [ $fail -eq 0 ]; then echo "check-native-sim: $name: PASS (screenshot: $shot)"
-    else echo "check-native-sim: $name: FAIL (screenshot: $shot, log: $bdir/run.log)"; fi
+    # A test that checks itself has no screenshot; its log is what it said.
+    local what="screenshot: $shot"
+    [ -e "$dir/pixels.txt" ] || what="log: $bdir/run.log"
+    if [ $fail -eq 0 ]; then echo "check-native-sim: $name: PASS ($what)"
+    elif [ -e "$dir/pixels.txt" ]; then echo "check-native-sim: $name: FAIL ($what, log: $bdir/run.log)"
+    else echo "check-native-sim: $name: FAIL ($what)"; fi
     return $fail
 }
 
