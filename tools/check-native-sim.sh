@@ -84,6 +84,16 @@ trap 'kill $xvfb_pid 2> /dev/null' EXIT
 sleep 1
 kill -0 $xvfb_pid 2> /dev/null || { echo "check-native-sim: Xvfb did not start on :$XDISPLAY" >&2; exit 2; }
 
+# True when every point of pixels.txt has its colour in the screenshot.
+pixels_match() { # screenshot pixels.txt
+    local x_y want what
+    while read -r x_y want what; do
+        case "$x_y" in ""|"#"*) continue ;; esac
+        [ "$(convert "$1" -format "%[pixel:p{$x_y}]" info: 2> /dev/null)" = "$want" ] || return 1
+    done < "$2"
+    return 0
+}
+
 check_example() { # name
     local name="$1" dir bdir shot fail=0 got x_y want what
     dir="$LAYER/examples/$name"
@@ -119,8 +129,26 @@ check_example() { # name
     else
         DISPLAY=":$XDISPLAY" "$bdir/zephyr/zephyr.exe" -stop_at=12 > "$bdir/run.log" 2>&1 &
         local exe_pid=$!
-        sleep 8
-        DISPLAY=":$XDISPLAY" import -window root "$shot" 2>> "$bdir/run.log"
+        # Wait for the frame, not for a fixed time. Under host load the
+        # simulator can start seconds late: in one gate run SDL showed its
+        # window only after about 10 s, and the screenshot at 8 s was the
+        # empty (black) root window. Simulated time never runs ahead of real
+        # time, so -stop_at=12 keeps the simulator alive for at least 12 s.
+        # Two matching screenshots 1 s apart are needed, so a frame that does
+        # not stay on the screen fails. At most 60 s.
+        local deadline=$((SECONDS + 60)) matches=0
+        sleep 2
+        while :; do
+            DISPLAY=":$XDISPLAY" import -window root "$shot" 2>> "$bdir/run.log"
+            if pixels_match "$shot" "$dir/pixels.txt"; then
+                matches=$((matches + 1))
+                [ $matches -ge 2 ] && break
+            else
+                matches=0
+            fi
+            kill -0 $exe_pid 2> /dev/null && [ $SECONDS -lt $deadline ] || break
+            sleep 1
+        done
         wait $exe_pid
         local run_rc=$?
 

@@ -18,7 +18,8 @@ public:
     Canvas()
     {
         // keeps frames coming: a small square moving in the bottom-right
-        // corner, away from the sampled points
+        // corner, away from the sampled points. Why frames must keep coming:
+        // see the comment in examples/quick-min/Main.qml.
         auto *timer = new QTimer(this);
         connect(timer, &QTimer::timeout, this, [this]() {
             m_x = m_x == 990 ? 1010 : 990;

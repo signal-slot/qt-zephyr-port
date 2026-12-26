@@ -19,8 +19,13 @@ Window {
     Rectangle { x: 800; y: 200; width: 200; height: 200; color: "blue" }
     Rectangle { x: 850; y: 250; width: 100; height: 100; color: "red" }
     Rectangle { x: 412; y: 490; width: 200; height: 100; color: "yellow" }
-    // keeps frames coming (a static scene renders once): a small rectangle
-    // moving in the bottom-right corner, front-most, away from the samples
+    // keeps frames coming: a small rectangle moving in the bottom-right
+    // corner, front-most, away from the samples. Without it Qt draws the
+    // scene once (one display write in 12 s on native_sim). The stream of
+    // frames is what the frame logs of board bring-up need, and on
+    // native_sim each new frame repairs the window after an X expose, which
+    // the SDL display of Zephyr v4.5.0 answers without drawing
+    // (boards/native/common/sdl/sdl_events_bottom.c).
     Rectangle {
         x: 990; y: 570; width: 12; height: 12; color: "white"
         SequentialAnimation on x {
