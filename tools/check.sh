@@ -291,7 +291,7 @@ step_host_all() {
 step_configure() {
     host_qt
     PREFIX="$PREFIX" BUILD_DIR="$BUILD_DIR" CONFIGURE_ONLY=1 QT_SUBMODULES="$(stage1_modules)" \
-        WITH_NETWORK="${WITH_NETWORK:-$(canbus_needs_network && echo 1 || echo 0)}" WITH_XML=1 \
+        WITH_NETWORK="${WITH_NETWORK:-$(canbus_needs_network && echo 1 || echo 0)}" WITH_XML=1 WITH_SQL=1 \
         logged "$Q6Z_WORK/configure.log" bash "$LAYER/build-qt-zephyr-native-sim.sh"
     say "configure: ok (host Qt: $QT_HOST_PATH)"
 }

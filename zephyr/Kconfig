@@ -85,7 +85,13 @@ config QT_SQL
 	  Pull libQt6Sql.a and libqsqlite.a (bundled SQLite 3.51) in.
 	  Provides QSqlDatabase / QSqlQuery / QSqlTableModel with the
 	  SQLite driver.  Uses in-memory databases (:memory:) by default
-	  since Zephyr typically has no mounted filesystem.
+	  since Zephyr typically has no mounted filesystem.  Needs a Qt
+	  built with FEATURE_sql=ON (WITH_SQL=1 of
+	  build-qt-zephyr-native-sim.sh).  Checked on native_sim by
+	  examples/sql-min: in-memory, and a file of the host (native_sim
+	  is a Linux process).  A database file on a board needs a mounted
+	  file system and SQLite's Unix file code on Zephyr's POSIX layer:
+	  not checked.
 
 config QT_THREAD
 	bool "Qt built with threads (FEATURE_thread=ON)"

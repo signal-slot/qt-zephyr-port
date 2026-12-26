@@ -20,7 +20,9 @@
 #   zephyr plugin.
 #
 # - examples/xml-min: QDomDocument and the QXmlStream classes, checked when
-#   the Stage 1 install has QtXml (libQt6Xml.a).
+#   the Stage 1 install has QtXml (libQt6Xml.a);
+# - examples/sql-min: QtSql with the SQLite driver on an in-memory database,
+#   checked when the Stage 1 install has QtSql (libQt6Sql.a).
 # QtConcurrent is not here: it needs Qt's threads, which are checked on QEMU
 # (tools/check.sh threads, examples/concurrent-min).
 #
@@ -65,8 +67,9 @@ EXAMPLES="quick-min widgets-min"
 [ -f "$QT_SOURCE_DIR/qtserialport/src/serialport/qserialport_zephyr.cpp" ] \
     && EXAMPLES="$EXAMPLES serialport-min"
 [ -d "$QT_SOURCE_DIR/qtsensors/src/plugins/sensors/zephyr" ] && EXAMPLES="$EXAMPLES sensors-min"
-# QtXml is in qtbase; the Stage 1 install says whether it has it.
+# QtXml and QtSql are in qtbase; the Stage 1 install says whether it has them.
 [ -f "$QT_ZEPHYR_PREFIX/lib/libQt6Xml.a" ] && EXAMPLES="$EXAMPLES xml-min"
+[ -f "$QT_ZEPHYR_PREFIX/lib/libQt6Sql.a" ] && EXAMPLES="$EXAMPLES sql-min"
 # ONLY="name ..." runs just those examples (to work on one).
 [ -z "${ONLY:-}" ] || EXAMPLES="$ONLY"
 # A Qt Core application: no Qt GUI, QML or fonts.
@@ -83,6 +86,7 @@ extra_args() {
     sensors-min) echo "$CORE_ONLY -DCONFIG_QT_SENSORS=y
                        -DEXTRA_DTC_OVERLAY_FILE=$LAYER/examples/sensors-min/emul.overlay" ;;
     xml-min) echo "$CORE_ONLY -DCONFIG_QT_XML=y" ;;
+    sql-min) echo "$CORE_ONLY -DCONFIG_QT_SQL=y" ;;
     esac
 }
 

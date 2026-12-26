@@ -22,7 +22,8 @@
 # QT_HOST_PATH (a host Qt of the same version: moc, rcc, qsb, ...),
 # ZEPHYR_BASE, PREFIX, BUILD_DIR, QT_SUBMODULES, CONFIGURE_ONLY (configure and
 # stop), WITH_NETWORK (0 or 1, default 0: QtNetwork, FEATURE_network=ON),
-# WITH_XML (0 or 1, default 0: QtXml).
+# WITH_XML (0 or 1, default 0: QtXml), WITH_SQL (0 or 1, default 0: QtSql with
+# the SQLite driver of qtbase, bundled SQLite, static).
 #
 # WITH_NETWORK=1 builds QtNetwork against glibc's socket headers, and the
 # firmware calls glibc's sockets, not Zephyr's (CONFIG_POSIX_API=n on this
@@ -62,6 +63,11 @@ WITH_XML="${WITH_XML:-0}"
 case "$WITH_XML" in
     0|1) ;;
     *) error "WITH_XML must be 0 or 1 (got '$WITH_XML')" ;;
+esac
+WITH_SQL="${WITH_SQL:-0}"
+case "$WITH_SQL" in
+    0|1) ;;
+    *) error "WITH_SQL must be 0 or 1 (got '$WITH_SQL')" ;;
 esac
 on_off() { [ "$1" = "1" ] && echo ON || echo OFF; }
 
@@ -232,7 +238,18 @@ CMAKE_OPTS=(
     -DFEATURE_process=OFF
     -DFEATURE_processenvironment=OFF
     -DFEATURE_sharedmemory=OFF
-    -DFEATURE_sql=OFF
+    # QtSql: WITH_SQL. Only the SQLite driver, with qtbase's own SQLite: the
+    # other drivers need client libraries of a database server.
+    -DFEATURE_sql=$(on_off "$WITH_SQL")
+    -DFEATURE_sql_sqlite=$(on_off "$WITH_SQL")
+    -DFEATURE_system_sqlite=OFF
+    -DFEATURE_sql_psql=OFF
+    -DFEATURE_sql_mysql=OFF
+    -DFEATURE_sql_odbc=OFF
+    -DFEATURE_sql_oci=OFF
+    -DFEATURE_sql_db2=OFF
+    -DFEATURE_sql_ibase=OFF
+    -DFEATURE_sql_mimer=OFF
     -DFEATURE_system_doubleconversion=OFF
     -DFEATURE_systemsemaphore=OFF
     # QtTest: Qt's own autotests run on native_sim (tools/check-autotests.sh).
