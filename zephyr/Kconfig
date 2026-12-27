@@ -140,6 +140,20 @@ config QT_THREAD_STACK_SIZE
 	  CONFIG_DYNAMIC_THREAD_STACK_SIZE; Zephyr's default pool is empty),
 	  otherwise from the kernel heap (CONFIG_HEAP_MEM_POOL_SIZE).
 
+# A thread that is not a QThread (std::thread, thrd_create(),
+# pthread_create() without a stack size) gets its stack from
+# pthread_attr_init(): CONFIG_DYNAMIC_THREAD_STACK_SIZE bytes, 2048 on 64-bit
+# and 1024 on 32-bit by default. Qt code called on such a thread (a
+# qWarning(), a queued signal) overflowed that at once (tst_QObject::
+# disconnectWarningDoesNotDeadlock on qemu_cortex_a53/smp, 2026-12-28), where
+# a desktop OS gives 8 MiB. Give it the stack of a QThread. The module's
+# Kconfig is read before the kernel's, so this default comes first. The
+# dynamic thread pool is empty by default (CONFIG_DYNAMIC_THREAD_POOL_SIZE),
+# so this costs nothing until a thread is created; its stack comes from the
+# kernel heap.
+configdefault DYNAMIC_THREAD_STACK_SIZE
+	default QT_THREAD_STACK_SIZE
+
 # The kernel heap holds at least four QThread stacks of the default size.
 config HEAP_MEM_POOL_ADD_SIZE_QT_THREAD
 	def_int 262144
@@ -156,6 +170,15 @@ configdefault MAX_PTHREAD_MUTEX_COUNT
 
 configdefault MAX_PTHREAD_COND_COUNT
 	default 128
+
+# Every std::thread, thrd_create() and pthread_create() takes a slot of
+# Zephyr's POSIX thread pool until it is joined or detached and ends (a
+# QThread does not: it is a k_thread). The default of 5 let tst_QLatch (8
+# threads) and tst_QAtomicWait (9) fail to create a std::thread, which
+# then throws std::system_error. A slot is about 1 KiB of RAM on 64-bit
+# (posix_thread_pool, qemu_cortex_a53, 2026-12-28).
+configdefault POSIX_THREAD_THREADS_MAX
+	default 32
 
 endif # QT_THREAD
 
