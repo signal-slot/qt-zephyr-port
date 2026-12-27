@@ -1,14 +1,15 @@
 // Compile-time check that Zephyr's socket structs, with this application's
 // Kconfig, have the layouts QtNetwork was compiled with in Stage 1
-// (stage1-net-shim, WITH_NETWORK=1 in build-qt-zephyr-rpi4.sh).
+// (stage1-net-shim, WITH_NETWORK=1 in build-qt-zephyr-rpi4.sh and
+// build-qt-zephyr-rt1170.sh).
 //
 // The lists are in zephyr_net_shim_layout.h; the shim checks its own structs
 // against the same lists.  A failure here means the Qt build and the firmware
 // would read each other's structs wrongly (a different Zephyr version, or a
 // configuration such as CONFIG_NET_NATIVE_OFFLOADED_SOCKETS that makes
 // struct sockaddr larger than Qt's buffers).  The file has no code.  The
-// values are those of aarch64, so zephyr/CMakeLists.txt compiles it only with
-// CONFIG_ARM64.
+// lists have values for aarch64 and 32-bit ARM only, so zephyr/CMakeLists.txt
+// compiles it only with CONFIG_ARM64 or CONFIG_ARM.
 
 #include <zephyr/posix/sys/socket.h>
 #include <zephyr/posix/netinet/in.h>
