@@ -131,10 +131,18 @@ if QT_THREAD
 
 config QT_THREAD_STACK_SIZE
 	int "Default QThread stack size"
-	default 65536
+	default 524288
 	help
 	  Stack size, in bytes, of a QThread whose stack size the application
-	  did not set (QThread::setStackSize()). The stacks come from
+	  did not set (QThread::setStackSize()). 512 KiB lets Qt's recursive
+	  parsers reach their own nesting limit of 1024 levels without
+	  overflowing the stack, so an input nested that deep is refused
+	  with an error and does not crash the thread. Measured on
+	  qemu_cortex_a53/smp (2026-12-28): QJsonDocument::fromJson() at the
+	  limit (tst_QtJson::nesting) overflows 256 KiB and passes with 512
+	  KiB; QCborValue::fromCbor() (tst_QCborValue::recursionLimit) used
+	  216612 bytes. A desktop thread has 8 MiB. An application that
+	  parses no such input can set less. The stacks come from
 	  k_thread_stack_alloc(): from the dynamic thread pool when its stacks
 	  are large enough (CONFIG_DYNAMIC_THREAD_POOL_SIZE,
 	  CONFIG_DYNAMIC_THREAD_STACK_SIZE; Zephyr's default pool is empty),
@@ -154,9 +162,11 @@ config QT_THREAD_STACK_SIZE
 configdefault DYNAMIC_THREAD_STACK_SIZE
 	default QT_THREAD_STACK_SIZE
 
-# The kernel heap holds at least four QThread stacks of the default size.
+# The kernel heap holds at least four QThread stacks of the default size
+# (4 x 512 KiB). Zephyr makes the heap the larger of CONFIG_HEAP_MEM_POOL_SIZE
+# and the sum of these sizes.
 config HEAP_MEM_POOL_ADD_SIZE_QT_THREAD
-	def_int 262144
+	def_int 2097152
 
 # Qt and libstdc++ share Zephyr's pools of POSIX mutexes and condition
 # variables (default 5 each). The first contended QReadWriteLock makes 16
