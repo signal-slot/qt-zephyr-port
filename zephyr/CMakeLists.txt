@@ -45,11 +45,14 @@ if(CONFIG_ENFORCE_ZEPHYR_STDINT)
         "it from the configuration (Qt builds default to n).")
 endif()
 
-# Stage 1's Cortex-M7 build of Qt6 was compiled with -fno-short-enums
-# so QCborValue::Type and QJsonValue::Type stay 4-byte; without this
-# the Zephyr app TUs (which inherit -fshort-enums from the ARM EABI
-# default) hit a static_assert in qjsonvalue.h.
-zephyr_compile_options(-fno-short-enums)
+# Enum sizes: Qt, Zephyr and the toolchain's prebuilt C and C++
+# libraries all use the compiler's default. Do not add -fno-short-enums
+# here: on 32-bit ARM the default is short enums, picolibc and libstdc++
+# of the Zephyr SDK were built with them, and NXP's HAL relies on them.
+# A Stage 1 built with -fno-short-enums (before qtbase-for-zephyr's
+# "QJsonValue::Type : int") does not match: code that includes
+# qjsonvalue.h stops at its static_assert, other code does not notice.
+# Build Stage 1 again.
 
 # Both Stage 1 deferred TUs and QML cache loaders carry Q_OBJECT.
 set_target_properties(app PROPERTIES AUTOMOC ON)

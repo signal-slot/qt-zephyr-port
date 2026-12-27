@@ -143,13 +143,13 @@ set(CMAKE_OBJDUMP      \${TOOLCHAIN_BIN}/arm-zephyr-eabi-objdump)
 set(CMAKE_OBJCOPY      \${TOOLCHAIN_BIN}/arm-zephyr-eabi-objcopy)
 
 # RT1170 Cortex-M7 + double-precision FPU (fpv5-d16).
-# -fno-short-enums: the ARM EABI default is -fshort-enums (see the
-# __ARM_SIZEOF_MINIMAL_ENUM=1 predef in arm-zephyr-eabi-gcc), but Qt's
-# static_assert(sizeof(QCborValue::Type) == sizeof(QJsonValue::Type))
-# fails under short-enums (one is 1-byte, the other 4-byte).  Qt code
-# doesn't share enums across the Qt/Zephyr API boundary in a way that
-# would create an ABI mismatch, so flipping this is safe for our build.
-set(CPU_FLAGS "-mcpu=cortex-m7 -mfpu=fpv5-d16 -mfloat-abi=hard -mthumb -fno-short-enums")
+# Enums keep the compiler's default size, short enums on 32-bit ARM
+# (__ARM_SIZEOF_MINIMAL_ENUM=1): the SDK's picolibc and libstdc++, Zephyr
+# and NXP's HAL use it, and Stage 2 builds Zephyr with it. Do not add
+# -fno-short-enums: ld then warns "uses 32-bit enums yet the output is
+# to use variable-size enums" for every Qt object, and an unscoped enum
+# passed between Qt and the prebuilt libraries would differ in size.
+set(CPU_FLAGS "-mcpu=cortex-m7 -mfpu=fpv5-d16 -mfloat-abi=hard -mthumb")
 
 # Static libraries for a bare-metal MCU target must NOT be PIC.  CMake's
 # default Qt build emits -fPIC for libraries; Zephyr links the final ELF
