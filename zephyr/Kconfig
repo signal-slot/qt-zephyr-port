@@ -209,7 +209,6 @@ config QT_SERIALPORT
 	default n
 	select SERIAL
 	select UART_INTERRUPT_DRIVEN
-	select RING_BUFFER
 	help
 	  Link libQt6SerialPort.a and compile the Zephyr backend of
 	  qtserialport-for-zephyr (src/serialport/qserialport_zephyr.cpp) into
