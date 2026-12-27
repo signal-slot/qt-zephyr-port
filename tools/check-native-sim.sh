@@ -9,6 +9,8 @@
 #
 # An example without pixels.txt has no screen to check: it tests itself and
 # prints a line "PASS" or "FAIL", which decides. Such are
+# - examples/clock-min: Qt's clock (QElapsedTimer, QDeadlineTimer) is
+#   Zephyr's (k_timer, k_uptime), always checked;
 # - examples/canbus-min: QCanBus on Zephyr's emulated controller
 #   can_loopback0, checked when the qtserialbus of QT_SOURCE_DIR has the
 #   zephyrcan plugin;
@@ -62,7 +64,7 @@ done
 # Each example is built, run and compared on its own. Its expected pixels are
 # in examples/<name>/pixels.txt, one "x,y colour description" per line.
 # EXTRA_CMAKE_ARGS: what the example needs beyond the defaults of qt-app/.
-EXAMPLES="quick-min widgets-min"
+EXAMPLES="quick-min widgets-min clock-min"
 [ -d "$QT_SOURCE_DIR/qtserialbus/src/plugins/canbus/zephyrcan" ] && EXAMPLES="$EXAMPLES canbus-min"
 [ -f "$QT_SOURCE_DIR/qtserialport/src/serialport/qserialport_zephyr.cpp" ] \
     && EXAMPLES="$EXAMPLES serialport-min"
@@ -85,6 +87,8 @@ extra_args() {
                           -DEXTRA_DTC_OVERLAY_FILE=$LAYER/examples/serialport-min/emul.overlay" ;;
     sensors-min) echo "$CORE_ONLY -DCONFIG_QT_SENSORS=y
                        -DEXTRA_DTC_OVERLAY_FILE=$LAYER/examples/sensors-min/emul.overlay" ;;
+    # 1 ms ticks: the example compares clocks to 2 ms.
+    clock-min) echo "$CORE_ONLY -DCONFIG_SYS_CLOCK_TICKS_PER_SEC=1000" ;;
     xml-min) echo "$CORE_ONLY -DCONFIG_QT_XML=y" ;;
     sql-min) echo "$CORE_ONLY -DCONFIG_QT_SQL=y" ;;
     esac
