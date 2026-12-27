@@ -114,7 +114,8 @@ LAYER="$(dirname "$HERE")"
 : "${ZEPHYR_BASE:?set ZEPHYR_BASE to the Zephyr sources}"
 QT_BRANCH="${QT_BRANCH:-dev}"
 SUPER_URL=https://github.com/signal-slot/qt6-for-zephyr.git
-SUBMODULES="qtbase qtdeclarative qtshadertools qtsvg qtquicktimeline qtquick3d qtserialbus qtserialport qtsensors"
+SUBMODULES="qtbase qtdeclarative qtshadertools qtsvg qtquicktimeline qtquick3d qtserialbus qtserialport qtsensors
+            qtwebsockets qthttpserver qtmqtt"
 # The modules Stage 1 builds (build-qt-zephyr-native-sim.sh, QT_SUBMODULES).
 STAGE1_MODULES="qtbase;qtdeclarative;qtsvg;qtshadertools;qtquicktimeline;qtquick3d"
 mkdir -p "$Q6Z_WORK" || exit 2
@@ -136,15 +137,23 @@ die() { echo "check: FAIL: $*" >&2; exit 1; }
 #   QtNetwork, so then both come together.
 # - QtSerialPort with the Zephyr backend of qtserialport-for-zephyr.
 # - QtSensors with the "zephyr" plugin of qtsensors-for-zephyr.
+# - With QtNetwork, the stock QtWebSockets, QtHttpServer and QtMqtt: they
+#   build unmodified and work without threads. QtCoap is not among them: it
+#   runs its client in a QThread, which starts nothing in a Qt without
+#   threads, so no request is ever sent. They are QtNetwork's, so they
+#   come with it (WITH_NETWORK).
 has_canbus() { [ -d "$QT_SOURCE_DIR/qtserialbus/src/plugins/canbus/zephyrcan" ]; }
 has_serialport() { [ -f "$QT_SOURCE_DIR/qtserialport/src/serialport/qserialport_zephyr.cpp" ]; }
 has_sensors() { [ -d "$QT_SOURCE_DIR/qtsensors/src/plugins/sensors/zephyr" ]; }
 canbus_needs_network() {
     has_canbus && ! grep -q '"modbus-tcp"' "$QT_SOURCE_DIR/qtserialbus/src/serialbus/configure.cmake"
 }
+# 1 when Stage 1 builds QtNetwork: WITH_NETWORK, or QtSerialBus needs it.
+with_network() { echo "${WITH_NETWORK:-$(canbus_needs_network && echo 1 || echo 0)}"; }
 stage1_modules() {
     local modules="$STAGE1_MODULES"
     if has_canbus; then modules="$modules;qtserialbus"; fi
+    if [ "$(with_network)" = 1 ]; then modules="$modules;qtwebsockets;qthttpserver;qtmqtt"; fi
     if has_serialport; then modules="$modules;qtserialport"; fi
     if has_sensors; then modules="$modules;qtsensors"; fi
     echo "$modules"
@@ -306,7 +315,7 @@ step_host_all() {
 step_configure() {
     host_qt
     PREFIX="$PREFIX" BUILD_DIR="$BUILD_DIR" CONFIGURE_ONLY=1 QT_SUBMODULES="$(stage1_modules)" \
-        WITH_NETWORK="${WITH_NETWORK:-$(canbus_needs_network && echo 1 || echo 0)}" WITH_XML=1 WITH_SQL=1 \
+        WITH_NETWORK="$(with_network)" WITH_XML=1 WITH_SQL=1 \
         logged "$Q6Z_WORK/configure.log" bash "$LAYER/build-qt-zephyr-native-sim.sh"
     say "configure: ok (host Qt: $QT_HOST_PATH)"
 }

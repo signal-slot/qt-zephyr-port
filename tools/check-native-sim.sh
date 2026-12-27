@@ -26,7 +26,11 @@
 # - examples/xml-min: QDomDocument and the QXmlStream classes, checked when
 #   the Stage 1 install has QtXml (libQt6Xml.a);
 # - examples/sql-min: QtSql with the SQLite driver on an in-memory database,
-#   checked when the Stage 1 install has QtSql (libQt6Sql.a).
+#   checked when the Stage 1 install has QtSql (libQt6Sql.a);
+# - examples/websocket-min, httpserver-min and mqtt-min: the stock
+#   QtWebSockets, QtHttpServer and QtMqtt over the loopback address (the
+#   host's sockets on native_sim), checked when the Stage 1 install has
+#   QtNetwork (check.sh builds the three modules then).
 # QtConcurrent is not here: it needs Qt's threads, which are checked on QEMU
 # (tools/check.sh threads, examples/concurrent-min).
 #
@@ -77,6 +81,7 @@ EXAMPLES="quick-min widgets-min clock-min"
 # QtXml and QtSql are in qtbase; the Stage 1 install says whether it has them.
 [ -f "$QT_ZEPHYR_PREFIX/lib/libQt6Xml.a" ] && EXAMPLES="$EXAMPLES xml-min"
 [ -f "$QT_ZEPHYR_PREFIX/lib/libQt6Sql.a" ] && EXAMPLES="$EXAMPLES sql-min"
+[ -f "$QT_ZEPHYR_PREFIX/lib/libQt6Network.a" ] && EXAMPLES="$EXAMPLES websocket-min httpserver-min mqtt-min"
 # ONLY="name ..." runs just those examples (to work on one).
 [ -z "${ONLY:-}" ] || EXAMPLES="$ONLY"
 # A Qt Core application: no Qt GUI, QML or fonts.
@@ -93,6 +98,7 @@ extra_args() {
     # The example's native_sim.conf says why it needs each setting.
     modbus-min) echo "$CORE_ONLY -DEXTRA_CONF_FILE=$LAYER/examples/modbus-min/native_sim.conf
                       -DEXTRA_DTC_OVERLAY_FILE=$LAYER/examples/modbus-min/emul.overlay" ;;
+    websocket-min|httpserver-min|mqtt-min) echo "$CORE_ONLY" ;;
     sensors-min) echo "$CORE_ONLY -DCONFIG_QT_SENSORS=y
                        -DEXTRA_DTC_OVERLAY_FILE=$LAYER/examples/sensors-min/emul.overlay" ;;
     # 1 ms ticks: the example compares clocks to 2 ms.
