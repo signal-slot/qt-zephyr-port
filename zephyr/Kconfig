@@ -605,6 +605,20 @@ config QT_ENV
 	  environment (QSG_RENDER_LOOP, QSG_NO_DEPTH_BUFFER, QT_LOGGING_RULES,
 	  QSG_RENDERER_DEBUG, ...); a board has no shell to set them.
 
+config QT_MAIN_SEMIHOSTING
+	bool "main() arguments and exit status through semihosting"
+	depends on SEMIHOST && 64BIT
+	help
+	  main() gets the arguments of the semihosting command line
+	  (SYS_GET_CMDLINE; on QEMU: -semihosting-config arg=...), and the
+	  program ends with SYS_EXIT and the value main() returned, which
+	  QEMU returns as its exit status. tools/check-autotests.sh uses it
+	  to run Qt's autotests on QEMU. It needs a semihosting host: QEMU
+	  (Zephyr's run target turns semihosting on with CONFIG_SEMIHOST)
+	  or a debugger. Without one the first semihosting call is a fault.
+	  64-bit only: there SYS_EXIT takes a block with the reason and the
+	  status; on 32-bit it takes the reason alone and has no status.
+
 config QT_EMBEDDED_ROBOTO_FONT
 	bool "Embed Roboto-Regular TTF in the binary"
 	default y

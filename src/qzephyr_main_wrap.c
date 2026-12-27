@@ -18,6 +18,13 @@
 #ifdef CONFIG_ARCH_POSIX
 #include <cmdline.h>          /* native_get_test_cmd_line_args() */
 #include <posix_board_if.h>   /* posix_exit() */
+#elif defined(CONFIG_QT_MAIN_SEMIHOSTING)
+#include <stdio.h>
+#include <zephyr/kernel.h>   /* first: the arch headers below need it */
+#include <zephyr/arch/common/semihost.h>
+#ifdef CONFIG_THREAD_ANALYZER
+#include <zephyr/debug/thread_analyzer.h>
+#endif
 #endif
 
 extern int __real_main(int argc, char **argv);
@@ -78,6 +85,52 @@ int __wrap_main(void)
 		}
 		full_argv[n] = NULL;
 		posix_exit(__real_main(n, full_argv));
+	}
+#elif defined(CONFIG_QT_MAIN_SEMIHOSTING)
+	/* The same through semihosting, for QEMU (and a debugger): the
+	 * arguments come from SYS_GET_CMDLINE (QEMU's -semihosting-config
+	 * arg=...; its first word is the program, here replaced by arg0), and
+	 * SYS_EXIT ends the program with main()'s value, which QEMU returns as
+	 * its own exit status. Words are separated by spaces; there is no
+	 * quoting. */
+	{
+		static char cmdline[1024];
+		static char *full_argv[64];
+		struct {
+			char *buf;
+			long len;
+		} cmd = { cmdline, sizeof(cmdline) - 1 };
+		struct {
+			long reason;
+			long code;
+		} stop;
+		char *save = NULL;
+		int n = 0;
+		int rc;
+
+		full_argv[n++] = arg0;
+		if (semihost_exec(SEMIHOST_GET_CMDLINE, &cmd) == 0) {
+			cmdline[cmd.len < (long)sizeof(cmdline) ? cmd.len : (long)sizeof(cmdline) - 1] = '\0';
+			/* Skip the first word, the program. */
+			strtok_r(cmdline, " ", &save);
+			for (char *w = strtok_r(NULL, " ", &save);
+			     w && n < (int)(sizeof(full_argv) / sizeof(full_argv[0])) - 1;
+			     w = strtok_r(NULL, " ", &save)) {
+				full_argv[n++] = w;
+			}
+		}
+		full_argv[n] = NULL;
+		rc = __real_main(n, full_argv);
+		fflush(stdout);
+		fflush(stderr);
+#ifdef CONFIG_THREAD_ANALYZER
+		/* How much of each stack was used, for the threads still there. */
+		thread_analyzer_print(0);
+#endif
+		stop.reason = 0x20026; /* ADP_Stopped_ApplicationExit */
+		stop.code = rc;
+		semihost_exec((enum semihost_instr)0x18, &stop); /* SYS_EXIT */
+		return rc;
 	}
 #endif
 	return __real_main(1, argv);
