@@ -407,7 +407,10 @@ CMAKE_OPTS=(
     -DFEATURE_sql=OFF
     -DFEATURE_system_doubleconversion=OFF
     -DFEATURE_systemsemaphore=OFF
-    -DFEATURE_testlib=OFF
+    # QtTest: Qt's own autotests run on QEMU (tools/check-autotests.sh,
+    # AUTOTEST_BOARD=qemu). A program only links it when it asks for
+    # Qt::Test.
+    -DFEATURE_testlib=ON
     # QThread & co.: WITH_THREADS (the toolchain is checked above).
     -DFEATURE_thread=$([ "$WITH_THREADS" = "1" ] && echo ON || echo OFF)
     -DFEATURE_xml=OFF
