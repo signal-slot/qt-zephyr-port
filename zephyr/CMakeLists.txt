@@ -91,10 +91,9 @@ target_sources(app PRIVATE
 # a link error (multiple definition of QEventDispatcherZephyr::metaObject and
 # friends).  So the moc is always generated and put on the include path, and
 # compiled on its own only when the .cpp does not include it.  Without the moc
-# in the build at all the vtable is undefined, and because Stage 1 propagates
-# -Wl,--unresolved-symbols=ignore-all the link still succeeds: the firmware
-# faults on the first virtual call instead (wakeUp() from
-# QCoreApplication::postEvent).
+# in the build at all the vtable is undefined.  The link stops at it now; when
+# the Cortex-M link ignored unresolved symbols, the firmware faulted on the
+# first virtual call instead (wakeUp() from QCoreApplication::postEvent).
 # Only directories that are set go into the hints: an empty QT_HOST_PATH
 # (it is often given as an environment variable only) would make "/libexec" and
 # "/bin" the first hints, and a Qt 5 moc in /bin was found before the real one.
@@ -517,9 +516,8 @@ if(CONFIG_QT_CANBUS)
     endif()
     # QtSerialBus links QtNetwork only for Modbus TCP (its feature
     # modbus-tcp, on when Stage 1 had QtNetwork). A qtserialbus without
-    # that feature always needs QtNetwork. The board link ignores
-    # unresolved symbols, so a missing QtNetwork would fault at run time,
-    # not fail here.
+    # that feature always needs QtNetwork. Checked here, so that the
+    # message names the cause instead of a list of undefined symbols.
     file(STRINGS "${QT_ZEPHYR_PREFIX}/include/QtSerialBus/qtserialbus-config.h"
         _qz_modbus_tcp REGEX "^#define QT_FEATURE_modbus_tcp ")
     if(NOT _qz_modbus_tcp OR _qz_modbus_tcp MATCHES " 1$")
@@ -742,17 +740,13 @@ endif()
 # scope), so we cannot link them from here -- the Qt6:: targets do not
 # exist yet at module-CMakeLists evaluation time.
 
-# Stage 1's libQt6Core.a was linked with -Wl,--unresolved-symbols=ignore-all
-# so QtCore TUs that reference UNIX-only filesystem entry points can resolve
-# at Stage 2.  Propagate the same flag on the 32-bit Cortex-M build, where an
-# unresolved call becomes a call to 0 that only faults if reached.  Not on
-# AArch64: there the image sits at 0x82000000 and a branch to 0 is out of
-# range (the link fails on the call anyway), while a data reference to 0
-# would still link silently -- so every symbol must resolve for real, and
-# the linker says which do not.
-if(CONFIG_ARM AND NOT CONFIG_ARM64)
-    zephyr_link_libraries(
-        "-Wl,--unresolved-symbols=ignore-all"
-        "-Wl,--warn-unresolved-symbols"
-    )
-endif()
+# Every board links strictly: a symbol that nothing defines is a link
+# error.  Until 2026-12 the 32-bit ARM link passed
+# -Wl,--unresolved-symbols=ignore-all, on the belief that Stage 1 had linked
+# libQt6Core.a with it (a static archive is not linked; Stage 1 passes the
+# flag only to its configure test programs).  Each unresolved call became a
+# call to address 0 that faulted when reached: the moc vtable above,
+# picolibc's getentropy() through a missing entropy device before main(),
+# kill() in QLockFile, QPermissions in QtCore.  Do not bring the flag back
+# for a new gap; define the symbol, or keep the code that needs it out of
+# the build.  --gc-sections already keeps unreachable code out of the link.
