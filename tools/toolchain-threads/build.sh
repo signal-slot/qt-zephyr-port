@@ -35,9 +35,18 @@
 # __thread variable work), and checks that it reached the installed
 # c++config.h.
 #
+# It also builds picolibc again, the SDK's own (sdk-ng 1.0.1's picolibc
+# commit) with the SDK's own options, plus -Dstdio-locking=true: the SDK
+# builds it without locks on FILE, so a line that two threads print at once
+# comes out with their characters mixed. With the option every stdio call
+# holds the FILE's lock, a recursive lock that picolibc takes from Zephyr's
+# __retarget_lock_* functions (lib/libc/picolibc/locks.c, a k_mutex, with
+# CONFIG_MULTITHREADING). The option adds that lock to FILE, so the headers
+# change too, and gcc's libraries are built after it, against them.
+#
 # The result is a directory to give as ZEPHYR_SDK_INSTALL_DIR: the SDK with
-# gnu/aarch64-zephyr-elf replaced by a copy over which gcc, libgcc and
-# libstdc++ are installed; everything else links to the SDK.
+# gnu/aarch64-zephyr-elf replaced by a copy over which picolibc, gcc, libgcc
+# and libstdc++ are installed; everything else links to the SDK.
 #
 # Environment:
 #   ZEPHYR_SDK_INSTALL_DIR  the Zephyr SDK 1.0.1 to start from
@@ -46,8 +55,11 @@
 #                           (default ~/zephyr-sdk-1.0.1-c11-threads)
 #   GCC_SRC                 a zephyrproject-rtos/gcc checkout to use; by
 #                           default it is cloned into $OUT.build/gcc
+#   PICOLIBC_SRC            a zephyrproject-rtos/picolibc checkout to use; by
+#                           default it is cloned into $OUT.build/picolibc
 #
-# Needs the host's gcc, g++, make, flex, GMP, MPFR and MPC development files
+# Needs the host's gcc, g++, make, flex, ninja, python3 (meson is installed
+# into $OUT.build when the host has none), GMP, MPFR and MPC development files
 # (flex: a gcc checkout from git, unlike a release tarball, has no generated
 # lexer, gcc/gengtype-lex.cc, and the build stops without it).  About
 # 15 minutes on 20 cores.
@@ -61,10 +73,13 @@ GCC_URL=https://github.com/zephyrproject-rtos/gcc.git
 # The tip of zephyr-gcc-14.3.0 on 2026-12-07, which patches/ apply to.
 GCC_BASE=35930988cbdc3c8dbf577372e5c567acb749ac4d
 TARGET=aarch64-zephyr-elf
+PICOLIBC_URL=https://github.com/zephyrproject-rtos/picolibc.git
+# The picolibc of the Zephyr SDK 1.0.1 (sdk-ng v1.0.1, submodule picolibc).
+PICOLIBC_BASE=01254932e8e81085817ed61fd858648584ffe37c
 
 die() { echo "toolchain-threads: $*" >&2; exit 1; }
 
-for tool in gcc g++ make flex; do
+for tool in gcc g++ make flex ninja python3; do
     command -v "$tool" > /dev/null || die "'$tool' not found on the host"
 done
 
@@ -99,6 +114,71 @@ for e in "$SDK"/gnu/*; do
 done
 
 P="$OUT/gnu/$TARGET"
+
+# picolibc, built as the SDK's crosstool-ng built it (scripts/build/
+# companion_libs/340-picolibc.sh with sdk-ng's configs: multilib, release,
+# the target flags, the options below), with the SDK's gcc, into the copy.
+# Without -Dstdio-locking the installed picolibc.h is the SDK's, byte for
+# byte (checked 2026-12-27).
+if [ -z "${PICOLIBC_SRC:-}" ]; then
+    PICOLIBC_SRC="$WORK/picolibc"
+    if [ ! -d "$PICOLIBC_SRC/.git" ]; then
+        git init -q "$PICOLIBC_SRC"
+        git -C "$PICOLIBC_SRC" fetch -q --depth 1 "$PICOLIBC_URL" "$PICOLIBC_BASE"
+        git -C "$PICOLIBC_SRC" checkout -q --detach FETCH_HEAD
+    fi
+fi
+MESON=meson
+if ! command -v meson > /dev/null; then
+    if [ ! -x "$WORK/meson/bin/meson" ]; then
+        python3 -m venv "$WORK/meson"
+        "$WORK/meson/bin/pip" -q install meson
+    fi
+    MESON="$WORK/meson/bin/meson"
+fi
+rm -rf "$WORK/picolibc-build" && mkdir -p "$WORK/picolibc-build" && cd "$WORK/picolibc-build"
+cat > cross.txt <<CROSS
+[binaries]
+c = '$SDK_TC/bin/$TARGET-gcc'
+ar = '$SDK_TC/bin/$TARGET-ar'
+as = '$SDK_TC/bin/$TARGET-as'
+strip = '$SDK_TC/bin/$TARGET-strip'
+objcopy = '$SDK_TC/bin/$TARGET-objcopy'
+
+[host_machine]
+system = 'zephyr'
+cpu_family = 'aarch64'
+cpu = 'aarch64'
+endian = 'little'
+
+[properties]
+c_args = [ '-moverride=tune=no_ldp_stp_qregs', '-ftls-model=local-exec', '-ffunction-sections', '-fdata-sections', '-nostdlib', '-fno-common', '-ftls-model=local-exec' ]
+needs_exe_wrapper = true
+skip_sanity_check = true
+CROSS
+"$MESON" setup --cross-file cross.txt --prefix="$P/$TARGET" --buildtype=release \
+    -Dincludedir=include -Dlibdir="$P/$TARGET/lib" -Dspecsdir="$P/$TARGET/lib" \
+    -Dio-c99-formats=true -Dio-long-long=false -Dnewlib-nano-malloc=true \
+    -Dsingle-thread=false -Dsystem-libc=true \
+    -Dthread-local-storage=auto -Derrno-function=zephyr -Dsysroot-install=true \
+    -Dsysroot-install-skip-checks=true -Dassert-verbose=false \
+    -Dstdio-locking=true \
+    "$PICOLIBC_SRC" > setup.log
+ninja > build.log
+ninja install > install.log
+# gcc reads the C library's headers from sys-include before include:
+# crosstool-ng copied them there when it built the SDK's gcc (the file
+# COPIED), the same tree as include without c++/ and gdb/. Copy the new
+# ones there too, or every program sees the SDK's picolibc.h, a FILE
+# without the lock that the new libc.a reads (stdio then takes a lock from
+# whatever follows the FILE, and the first printk() faulted).
+tar -C "$P/$TARGET/include" --exclude=./c++ --exclude=./gdb -cf - . \
+    | tar -C "$P/$TARGET/sys-include" -xf -
+for h in include sys-include; do
+    grep -q '^#define __STDIO_LOCKING' "$P/$TARGET/$h/picolibc.h" \
+        || die "$P/$TARGET/$h/picolibc.h does not define __STDIO_LOCKING"
+done
+
 export PATH="$P/bin:$PATH"
 # gcc 14's sources predate the C23 / C++20 defaults of newer host compilers.
 export CC="gcc -std=gnu17" CXX="g++ -std=gnu++17"
