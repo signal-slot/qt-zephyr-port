@@ -1,0 +1,13 @@
+# Zephyr's SoC an500 (soc/arm/mps2) does not say that the Cortex-M7 has an
+# FPU, so mps2/an500 builds for soft float and cannot link Qt built for the
+# RT1170 (-mfpu=fpv5-d16 -mfloat-abi=hard).  QEMU's cortex-m7 has that FPU
+# (FPv5, double precision), so this board declares it.
+#
+# Not QEMU_TARGET, unlike Zephyr's QEMU boards: that would make Zephyr pick
+# a QEMU network connection (SLIP, PPP or an Ethernet model, none of which
+# the checks use) and turn on icount.  Without it the network stack is
+# configured as on the RT1170.
+config BOARD_QZ_MPS2_AN500_FPU
+	select SOC_AN500
+	select CPU_HAS_FPU
+	select CPU_HAS_FPU_DOUBLE_PRECISION

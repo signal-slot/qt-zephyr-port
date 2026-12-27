@@ -1,0 +1,9 @@
+if BOARD_QZ_MPS2_AN500_FPU
+
+config UART_INTERRUPT_DRIVEN
+	default y if SERIAL
+
+config ISR_STACK_SIZE
+	default 4096
+
+endif

@@ -1,0 +1,7 @@
+# A test board, not hardware: QEMU's mps2-an500 machine, a Cortex-M7 with
+# the double-precision FPU (FPv5-D16) the RT1170 has.  See README.
+board:
+  name: qz_mps2_an500_fpu
+  full_name: QEMU mps2-an500 (Cortex-M7 with FPU), for Qt checks
+  socs:
+  - name: an500

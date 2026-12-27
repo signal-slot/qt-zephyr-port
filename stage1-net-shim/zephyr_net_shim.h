@@ -1,5 +1,5 @@
 // Stage 1 stand-in for Zephyr's POSIX network headers (WITH_NETWORK=1 in
-// build-qt-zephyr-rpi4.sh).
+// build-qt-zephyr-rpi4.sh and build-qt-zephyr-rt1170.sh).
 //
 // Stage 1 compiles Qt against the SDK's picolibc, which has no <sys/socket.h>,
 // <netinet/in.h>, <netdb.h> and so on; Zephyr's own versions need the
@@ -51,7 +51,11 @@ extern const struct in6_addr in6addr_any;
 extern const struct in6_addr in6addr_loopback;
 #define INADDR_LOOPBACK_VALUE 0x7f000001u
 
-// Zephyr's network byte order helpers are macros over inline functions; aarch64 is little endian.
+// Zephyr's network byte order helpers are macros over inline functions.  Both
+// targets of the shim (aarch64, 32-bit ARM) are little endian in Zephyr.
+#if __BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__
+#error "zephyr_net_shim.h: htons() and friends below are for little endian CPUs"
+#endif
 #define htons(x) __builtin_bswap16((uint16_t)(x))
 #define ntohs(x) __builtin_bswap16((uint16_t)(x))
 #define htonl(x) __builtin_bswap32((uint32_t)(x))
