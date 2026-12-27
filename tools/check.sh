@@ -10,6 +10,8 @@
 #                             below). tools/replay runs it after the gate.
 #   tools/check.sh autotests  not part of the gate: Qt's own autotests on
 #                             native_sim (see below).
+#   tools/check.sh rt1170-link  not part of the gate yet: the RT1170
+#                             firmwares, linked strictly (see below).
 #
 # The steps exist because a full Stage 1 takes about 15 minutes on 8 cores,
 # more than one command of an unattended agent may take. Each step is safe to
@@ -56,6 +58,17 @@
 #               own, and the twelve take about 20 minutes, more than one
 #               step may take. It checks what the examples do not: the
 #               behaviour of Qt Core itself on Zephyr.
+#   rt1170-link Stage 1 for the RT1170 (build-qt-zephyr-rt1170.sh), and
+#               the module's examples and Qt's Widgets and Quick Controls
+#               galleries linked for it (check-rt1170-link.sh). The link is
+#               strict, so a symbol Qt calls and nothing defines on picolibc
+#               and 32-bit ARM fails here; native_sim links glibc and does
+#               not show it (2026-12-27: kill() in QLockFile, QPermissions
+#               in QtCore). One command of about an hour, like threads, not
+#               in slices. Needs the Zephyr modules of an RT1170 build
+#               (RT1170_MODULES); it checks them and the galleries before
+#               Stage 1 and stops when one is missing. Not in "all" until
+#               the pool's image has the modules.
 #
 # Qt Quick 3D (qtquick3d and the qtquicktimeline it needs) is built in Stage
 # 1: its fork is replayed with the others, and nothing else builds it.
@@ -90,6 +103,8 @@
 #                  build-qt-zephyr-native-sim.sh
 #   THREAD_RUNS    runs of the QEMU test in the threads step (default 10)
 #   NETWORK_RUNS   runs of the QEMU network test in the threads step (default 3)
+#   RT1170_MODULES the Zephyr modules of an RT1170 build, for the
+#                  rt1170-link step; see check-rt1170-link.sh
 
 set -u
 
@@ -379,6 +394,25 @@ step_threads() {
     rm -rf "$tp" "$Q6Z_WORK/qemu" "$Q6Z_WORK/qemu-network"
 }
 
+step_rt1170_link() {
+    # Before Stage 1, which takes most of an hour.
+    PREREQUISITES_ONLY=1 bash "$HERE/check-rt1170-link.sh" || die "rt1170-link: Zephyr modules or Qt galleries missing"
+    host_qt
+    local rp="$Q6Z_WORK/rt1170-prefix" rb="$Q6Z_WORK/rt1170-build"
+    : "${ZEPHYR_SDK_INSTALL_DIR:?set ZEPHYR_SDK_INSTALL_DIR to the Zephyr SDK 1.0.1}"
+    # As in the threads step: the gate's Stage 1 tree (about 35 GB) and the
+    # RT1170 one (about 28 GB) do not fit on an 80 GB machine together
+    # (2026-12-27).
+    rm -rf "$BUILD_DIR" "$rp" "$rb"
+    PREFIX="$rp" BUILD_DIR="$rb" logged "$Q6Z_WORK/rt1170-stage1.log" bash "$LAYER/build-qt-zephyr-rt1170.sh"
+    rm -rf "$rb"
+    say "rt1170-link: Stage 1 for the RT1170 ok ($(find "$rp/lib" -maxdepth 1 -name '*.a' | wc -l) static libraries)"
+    rm -rf "$Q6Z_WORK/rt1170"
+    QT_ZEPHYR_PREFIX="$rp" BUILD_DIR="$Q6Z_WORK/rt1170" bash "$HERE/check-rt1170-link.sh" \
+        || die "rt1170-link: (logs: $Q6Z_WORK/rt1170)"
+    rm -rf "$rp"
+}
+
 case "${1:-all}" in
     sources)    step_sources ;;
     host)       step_host ;;
@@ -388,6 +422,7 @@ case "${1:-all}" in
     native-sim) step_native_sim ;;
     threads)    step_threads ;;
     autotests)  step_autotests ;;
+    rt1170-link) step_rt1170_link ;;
     all)        step_sources && step_host_all && step_configure && step_stage1 && step_native_sim ;;
-    *)          echo "usage: check.sh [sources|host|configure|build|stage1|native-sim|threads|autotests]" >&2; exit 2 ;;
+    *)          echo "usage: check.sh [sources|host|configure|build|stage1|native-sim|threads|autotests|rt1170-link]" >&2; exit 2 ;;
 esac
