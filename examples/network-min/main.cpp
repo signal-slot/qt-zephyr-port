@@ -9,8 +9,10 @@
 //   - UDP: 16 datagrams of different sizes go from one QUdpSocket to another
 //     and back, on 127.0.0.1 and on ::1;
 //   - HTTP: QNetworkAccessManager gets a page of 64 KiB from a small server
-//     made of a QTcpServer, when Qt has the http feature (it needs threads).
-// Then PASS when every line said yes, FAIL otherwise.  A check that does not
+//     made of a QTcpServer, when Qt has the http feature (it needs threads);
+//     without it the line says "skipped" (tools/check-qemu-network.sh
+//     requires the check where Qt has threads).
+// Then PASS when every other line said yes, FAIL otherwise.  A check that does not
 // end within its time prints "no (timeout)".
 //
 // Nothing here is specific to Zephyr.  On Zephyr, the loopback interface is
@@ -254,7 +256,7 @@ int main(int argc, char *argv[])
 #if QT_CONFIG(http)
     checkHttp();
 #else
-    report("HTTP GET with QNetworkAccessManager", false, QStringLiteral("(Qt has no http feature)"));
+    std::printf("HTTP GET with QNetworkAccessManager: skipped (Qt has no http feature)\n");
 #endif
 
     std::printf("finished after %lld ms\n%s\n", elapsed.elapsed(), s_allPassed ? "PASS" : "FAIL");
