@@ -100,9 +100,9 @@ Outside a west workspace, call `cmake` directly and pass
 `-DZEPHYR_MODULES=$PWD`: Zephyr reads `ZEPHYR_EXTRA_MODULES` only inside a
 workspace.
 
-The native_sim link is strict. A board link passes
-`--unresolved-symbols=ignore-all`, so a missing symbol there is a fault at
-run time; on native_sim it is a link error.
+Every link is strict, on native_sim and on the boards: a missing symbol is
+a link error. Code that nothing reaches is dropped by `--gc-sections` before
+the check, so only symbols the firmware can call must exist.
 
 ## Boards
 

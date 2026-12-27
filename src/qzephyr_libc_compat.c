@@ -5,9 +5,7 @@
  * by examples that import QtQuick3D.AssetUtils or bring a runtime-loaded model.
  * It calls the LFS stdio entry points (fopen64, fseeko64, ftello64), chdir, and
  * QFileDialog's tilde expansion calls getpwnam. picolibc on this target has
- * none of them. Stage 2 links with --unresolved-symbols=ignore-all, but an
- * undefined function still fails the link on AArch64 ("relocation truncated
- * to fit: R_AARCH64_CALL26"): address 0 is out of branch range of the image.
+ * none of them, and the board link is strict: an undefined function fails it.
  * The 64-bit variants map to the plain calls (off_t is 64-bit here); the
  * others report failure. All weak, so a libc that has them wins.
  *

@@ -235,10 +235,9 @@ camera resets its exposure when a stream starts: set
 `exposure_time_absolute` while streaming.
 
 Picolibc lacks `fopen64`/`fseeko64`/`ftello64`/`chdir`/`getpwnam`, which the
-Quick 3D asset importer plugin and `QFileDialog` reference; an undefined
-function fails an AArch64 link even with `--unresolved-symbols=ignore-all`
-(the call cannot reach address 0), so `src/qzephyr_libc_compat.c` provides
-weak fallbacks.
+Quick 3D asset importer plugin and `QFileDialog` reference; the board link
+is strict, so an undefined function fails it, and `src/qzephyr_libc_compat.c`
+provides weak fallbacks.
 
 ### The parameter buffer a 3D scene fills
 
