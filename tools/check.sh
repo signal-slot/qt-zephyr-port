@@ -115,7 +115,7 @@ LAYER="$(dirname "$HERE")"
 QT_BRANCH="${QT_BRANCH:-dev}"
 SUPER_URL=https://github.com/signal-slot/qt6-for-zephyr.git
 SUBMODULES="qtbase qtdeclarative qtshadertools qtsvg qtquicktimeline qtquick3d qtserialbus qtserialport qtsensors
-            qtwebsockets qthttpserver qtmqtt"
+            qtwebsockets qthttpserver qtmqtt qtcoap"
 # The modules Stage 1 builds (build-qt-zephyr-native-sim.sh, QT_SUBMODULES).
 STAGE1_MODULES="qtbase;qtdeclarative;qtsvg;qtshadertools;qtquicktimeline;qtquick3d"
 mkdir -p "$Q6Z_WORK" || exit 2
@@ -138,13 +138,16 @@ die() { echo "check: FAIL: $*" >&2; exit 1; }
 # - QtSerialPort with the Zephyr backend of qtserialport-for-zephyr.
 # - QtSensors with the "zephyr" plugin of qtsensors-for-zephyr.
 # - With QtNetwork, the stock QtWebSockets, QtHttpServer and QtMqtt: they
-#   build unmodified and work without threads. QtCoap is not among them: it
-#   runs its client in a QThread, which starts nothing in a Qt without
-#   threads, so no request is ever sent. They are QtNetwork's, so they
-#   come with it (WITH_NETWORK).
+#   build unmodified and work without threads. They are QtNetwork's, so
+#   they come with it (WITH_NETWORK).
+# - With QtNetwork, QtCoap of qtcoap-for-zephyr. Stock QtCoap runs its
+#   client in a QThread, which starts nothing in a Qt without threads, so
+#   no request is ever sent; the fork keeps the client in its own thread
+#   then (QT_CONFIG(thread) in qcoapclient.cpp, the mark).
 has_canbus() { [ -d "$QT_SOURCE_DIR/qtserialbus/src/plugins/canbus/zephyrcan" ]; }
 has_serialport() { [ -f "$QT_SOURCE_DIR/qtserialport/src/serialport/qserialport_zephyr.cpp" ]; }
 has_sensors() { [ -d "$QT_SOURCE_DIR/qtsensors/src/plugins/sensors/zephyr" ]; }
+has_coap() { grep -q 'QT_CONFIG(thread)' "$QT_SOURCE_DIR/qtcoap/src/coap/qcoapclient.cpp" 2> /dev/null; }
 canbus_needs_network() {
     has_canbus && ! grep -q '"modbus-tcp"' "$QT_SOURCE_DIR/qtserialbus/src/serialbus/configure.cmake"
 }
@@ -154,6 +157,7 @@ stage1_modules() {
     local modules="$STAGE1_MODULES"
     if has_canbus; then modules="$modules;qtserialbus"; fi
     if [ "$(with_network)" = 1 ]; then modules="$modules;qtwebsockets;qthttpserver;qtmqtt"; fi
+    if [ "$(with_network)" = 1 ] && has_coap; then modules="$modules;qtcoap"; fi
     if has_serialport; then modules="$modules;qtserialport"; fi
     if has_sensors; then modules="$modules;qtsensors"; fi
     echo "$modules"
