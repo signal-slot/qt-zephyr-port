@@ -187,6 +187,9 @@ target_sources(app PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../src/qzephyr_main_wrap.c
 # that is linked but not used meaningfully on the target: the Quick 3D asset
 # importer plugin and QFileDialog. See the file for why the link needs them.
 target_sources(app PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../src/qzephyr_libc_compat.c")
+# Qt's monotonic clock is Zephyr's (see src/qzephyr_clock.c): QElapsedTimer
+# and QTimer must read one clock, which they do not on native_sim otherwise.
+target_sources(app PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../src/qzephyr_clock.c")
 zephyr_link_libraries("-Wl,--wrap=main")
 
 if(CONFIG_QT_RESET_ON_FATAL)
