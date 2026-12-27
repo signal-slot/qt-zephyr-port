@@ -112,7 +112,7 @@ ON_PINS=0
 # The branch the forks' entries in .gitmodules name.
 case "$T" in dev) MOD_BRANCH=dev ;; *.*.*) MOD_BRANCH="${T%.*}" ;; *) MOD_BRANCH="$T" ;; esac
 W="$Q6Z_WORK/replay"
-FORKS="qtbase qtdeclarative qtquick3d qtshadertools qtserialbus qtserialport qtsensors"
+FORKS="qtbase qtdeclarative qtquick3d qtshadertools qtserialbus qtserialport qtsensors qtcoap"
 # The modules the check builds from the forks: all of them.
 CHECKED="$FORKS"
 ORG=signal-slot
