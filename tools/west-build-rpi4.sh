@@ -6,7 +6,8 @@
 #   QT_APP_DIR=/path/to/qt-app [BUILD_DIR=build/qt-rpi4-gl] tools/west-build-rpi4.sh [extra cmake args]
 #
 # Environment (`west` must be on PATH; the Zephyr SDK as usual):
-#   ZEPHYR_BASE        Zephyr tree at the pin in rpi4-pins.sh
+#   ZEPHYR_BASE        Zephyr tree at the pin in rpi4-pins.sh, with at most the
+#                      patches of zephyr-patches.txt
 #                      (default ~/org/zephyrproject/zephyrproject/zephyr)
 #   YAKOGL_DIR         YakoGL checkout at the pin in rpi4-pins.sh (default ~/org/yakogl)
 #   QT_ZEPHYR_PREFIX   the build-qt-zephyr-rpi4.sh WITH_GL=1 install (default ~/qt-zephyr-rpi4-gl)
@@ -49,7 +50,7 @@ YAKOGL_DIR="$(cd "$YAKOGL_DIR" && pwd)"
 
 command -v west >/dev/null || { echo "west-build-rpi4: west is not on PATH" >&2; exit 1; }
 
-rpi4_check_pin Zephyr "$ZEPHYR_BASE" "$RPI4_ZEPHYR_COMMIT"
+rpi4_check_pin Zephyr "$ZEPHYR_BASE" "$RPI4_ZEPHYR_COMMIT" "$RPI4_ZEPHYR_PATCHES"
 rpi4_check_pin YakoGL "$YAKOGL_DIR" "$RPI4_YAKOGL_COMMIT"
 # Stage 1 copied YakoGL's headers into the install: it must be the same YakoGL.
 if ! diff -rq "$YAKOGL_DIR/include" "$QT_ZEPHYR_PREFIX/yakogl-sdk/include" >/dev/null; then
