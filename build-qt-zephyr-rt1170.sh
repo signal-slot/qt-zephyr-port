@@ -25,16 +25,35 @@
 #   <zephyr/kernel.h>.  We add ${ZEPHYR_BASE}/include to the include path
 #   to satisfy that, but CONFIG_* macros normally come from Zephyr's
 #   generated autoconf.h.  Expect this file to need separate handling.
+#
+# Options (environment):
+#   - WITH_NETWORK=1: QtNetwork (FEATURE_network=ON), as in
+#     build-qt-zephyr-rpi4.sh.  picolibc has no socket headers, so Stage 1
+#     compiles Qt against stand-ins with Zephyr v4.5.0's layouts
+#     (stage1-net-shim, which has the 32-bit ARM values too); the sockets
+#     come from Zephyr in Stage 2 (CONFIG_QT_NETWORK=y).  The default PREFIX
+#     and BUILD_DIR get a "-net" suffix.
+#
+# PREFIX is not cleaned: `cmake --install` leaves files from an earlier run
+# in place.  Remove the prefix, or use a new one, when options change.
 
 set -e
 
-PREFIX="${PREFIX:-${HOME}/qt-zephyr-rt1170}"
+WITH_NETWORK="${WITH_NETWORK:-0}"
+case "$WITH_NETWORK" in
+    0|1) ;;
+    *) echo "Error: WITH_NETWORK must be 0 or 1 (got '$WITH_NETWORK')" >&2; exit 1 ;;
+esac
+NET_SUFFIX=""
+[ "$WITH_NETWORK" = "1" ] && NET_SUFFIX="-net"
+
+PREFIX="${PREFIX:-${HOME}/qt-zephyr-rt1170${NET_SUFFIX}}"
 # This repository (the Zephyr layer) and the Qt sources (a qt6-for-zephyr
 # checkout) are two checkouts: the Qt one is named by QT_SOURCE_DIR.
 HERE="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
 QT_SOURCE_DIR="${QT_SOURCE_DIR:?set QT_SOURCE_DIR to the qt6-for-zephyr checkout to build}"
 QT_SOURCE_DIR="$(cd "$QT_SOURCE_DIR" && pwd)"
-BUILD_DIR="${BUILD_DIR:-$QT_SOURCE_DIR/build-qt-zephyr-rt1170}"
+BUILD_DIR="${BUILD_DIR:-$QT_SOURCE_DIR/build-qt-zephyr-rt1170${NET_SUFFIX}}"
 ZEPHYR_SDK_INSTALL_DIR="${ZEPHYR_SDK_INSTALL_DIR:-${HOME}/org/zephyrproject/zephyr-sdk-1.0.1}"
 ZEPHYR_BASE="${ZEPHYR_BASE:-${HOME}/org/zephyrproject/zephyrproject/zephyr}"
 QT_HOST_PATH="${QT_HOST_PATH:-${HOME}/qt-x11-sim}"
@@ -59,9 +78,9 @@ fi
 
 # QtSerialBus (CAN), QtSerialPort and QtSensors, when the forks in
 # QT_SOURCE_DIR have their Zephyr code (the marks tools/check.sh uses).
-# Without QtNetwork (FEATURE_network=OFF below) QtSerialBus has no Modbus
-# TCP; that needs a qtserialbus where QtNetwork is optional (feature
-# modbus-tcp), and an older one stops at configure.
+# Without QtNetwork (WITH_NETWORK=0) QtSerialBus has no Modbus TCP; that
+# needs a qtserialbus where QtNetwork is optional (feature modbus-tcp), and
+# an older one stops at configure.
 STAGE1_SUBMODULES="qtbase;qtdeclarative;qtsvg"
 [ -d "$QT_SOURCE_DIR/qtserialbus/src/plugins/canbus/zephyrcan" ] \
     && STAGE1_SUBMODULES="$STAGE1_SUBMODULES;qtserialbus"
@@ -70,6 +89,19 @@ STAGE1_SUBMODULES="qtbase;qtdeclarative;qtsvg"
 [ -d "$QT_SOURCE_DIR/qtsensors/src/plugins/sensors/zephyr" ] \
     && STAGE1_SUBMODULES="$STAGE1_SUBMODULES;qtsensors"
 builds() { case ";$STAGE1_SUBMODULES;" in *";$1;"*) echo ON ;; *) echo OFF ;; esac; }
+
+NET_SHIM_DIR="$HERE/stage1-net-shim"
+NET_TOOLCHAIN_INC=""
+if [ "$WITH_NETWORK" = "1" ]; then
+    [ -f "$NET_SHIM_DIR/zephyr_net_shim.h" ] \
+        || error "Stage 1 network headers not found under $NET_SHIM_DIR"
+    NET_TOOLCHAIN_INC="include_directories(BEFORE SYSTEM \"$NET_SHIM_DIR\")"
+fi
+if [ "$WITH_NETWORK" = "0" ] && [ -e "$PREFIX/lib/libQt6Network.a" ]; then
+    # A network install left here (the prefix is not cleaned): an application
+    # with CONFIG_QT_NETWORK=y would link it against this build's QtCore.
+    info "WARNING: $PREFIX has libQt6Network.a from a WITH_NETWORK=1 run; use another PREFIX or remove it"
+fi
 
 mkdir -p "$BUILD_DIR"
 
@@ -81,6 +113,7 @@ info "  Zephyr SDK:  $ZEPHYR_SDK_INSTALL_DIR"
 info "  ZEPHYR_BASE: $ZEPHYR_BASE"
 info "  QT_HOST_PATH:$QT_HOST_PATH"
 info "  modules:     $STAGE1_SUBMODULES"
+info "  network:     WITH_NETWORK=$WITH_NETWORK"
 
 cat > "$BUILD_DIR/zephyr-rt1170-toolchain.cmake" <<EOF
 # CMake toolchain file for Qt6 cross-build targeting MIMXRT1170-EVKB
@@ -165,6 +198,8 @@ add_compile_definitions(
 # system include path so the shims take precedence for these specific
 # headers without affecting any other <sys/*> resolution.
 include_directories(BEFORE SYSTEM "$QT_SOURCE_DIR/qtbase/mkspecs/zephyr-arm-cm7-g++/stage1-shim")
+# WITH_NETWORK=1: the socket headers (stage1-net-shim).
+$NET_TOOLCHAIN_INC
 set(CMAKE_C_FLAGS_INIT   "\${CPU_FLAGS}")
 set(CMAKE_CXX_FLAGS_INIT "\${CPU_FLAGS}")
 set(CMAKE_ASM_FLAGS_INIT "\${CPU_FLAGS}")
@@ -252,7 +287,8 @@ CMAKE_OPTS=(
     -DFEATURE_icu=OFF
     -DFEATURE_jpeg=ON
     -DFEATURE_library=OFF
-    -DFEATURE_network=OFF
+    # QtNetwork: WITH_NETWORK (the socket headers are in the toolchain file).
+    -DFEATURE_network=$([ "$WITH_NETWORK" = "1" ] && echo ON || echo OFF)
     -DFEATURE_opengl=OFF
     -DFEATURE_opengles2=OFF
     -DFEATURE_opengles3=OFF
@@ -269,8 +305,9 @@ CMAKE_OPTS=(
     # bytecode interpreter only -- plenty fast for embedded UIs.
     -DFEATURE_qml_jit=OFF
     # The QML network loader needs QNetworkAccessManager (qtbase
-    # FEATURE_network=OFF for us), so cut it from QML too.  Apps that
-    # ship their own qrc:/ resources do not need the network path.
+    # FEATURE_network is OFF unless WITH_NETWORK=1), so cut it from QML too;
+    # it stays off with WITH_NETWORK=1, where it has not been tried.  Apps
+    # that ship their own qrc:/ resources do not need the network path.
     -DFEATURE_qml_network=OFF
     # INPUT_opengl=no disables Qt's OpenGL auto-detection altogether so
     # no compile test runs and FEATURE_opengl=OFF isn't second-guessed.
