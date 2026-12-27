@@ -167,8 +167,13 @@ config QT_NETWORK
 	# POSIX_NETWORKING is what exposes socket()/bind()/connect()/etc.
 	# in the POSIX namespace (the old NET_SOCKETS_POSIX_NAMES symbol
 	# is gone in current Zephyr).  It also `select`s NET_SOCKETS +
-	# NET_SOCKETPAIR + NET_INTERFACE_NAME for us.
-	select POSIX_API
+	# NET_SOCKETPAIR + NET_INTERFACE_NAME for us.  It needs
+	# POSIX_SYSTEM_INTERFACES, not all of POSIX_API: the RT1170 leaves
+	# POSIX_API off, because it brings POSIX threads, which a Qt without
+	# threads does not use and whose pthread.c does not compile for
+	# 32-bit ARM in Zephyr v4.5.0 (qt-app/boards/
+	# mimxrt1170_evk_mimxrt1176_cm7.conf).
+	select POSIX_SYSTEM_INTERFACES
 	select POSIX_NETWORKING
 	select NET_TCP
 	select NET_UDP
@@ -270,6 +275,15 @@ if QT_NETWORK && ARM64
 # stacks on ARM64"); the other two are still at the 32-bit sizes there.
 # These defaults come before Zephyr's own, like those of the POSIX pools
 # above.
+#
+# 32-bit ARM needs none: on the Cortex-M7 of tools/qemu-m7 (the RT1170's
+# Qt, examples/network-min without HTTP, 2026-12-27) the same threads used
+# at most 788 (net_socket_service), 904 (rx_q[0]) and 632 bytes
+# (tcp_work), and sysworkq 696 of its 1024. With Zephyr's defaults and the
+# MPU stack guard on (CONFIG_HW_STACK_PROTECTION), five runs passed, and
+# rx_q at 512 bytes stopped with an MPU fault in rx_q[0]. That is loopback
+# under QEMU; an Ethernet driver's receive path on the RT1170 is not
+# measured.
 configdefault NET_RX_STACK_SIZE
 	default 3072
 
