@@ -19,6 +19,13 @@
 #   devicetree overlay, checked when the qtsensors of QT_SOURCE_DIR has the
 #   zephyr plugin.
 #
+# - examples/xml-min: QDomDocument and the QXmlStream classes, checked when
+#   the Stage 1 install has QtXml (libQt6Xml.a);
+# - examples/sql-min: QtSql with the SQLite driver on an in-memory database,
+#   checked when the Stage 1 install has QtSql (libQt6Sql.a).
+# QtConcurrent is not here: it needs Qt's threads, which are checked on QEMU
+# (tools/check.sh threads, examples/concurrent-min).
+#
 # Needs: a Stage 1 install made by build-qt-zephyr-native-sim.sh, Zephyr's
 # Python requirements on PATH (the environment `west build` runs in), SDL2
 # development files, Xvfb and ImageMagick (`import`, `convert`).
@@ -30,6 +37,7 @@
 #   ZEPHYR_BASE       Zephyr sources
 #   BUILD_DIR         build directory (default: a new temporary directory)
 #   XDISPLAY          X display number for Xvfb (default 77)
+#   ONLY              names of the examples to run, to work on one (default: all)
 #
 # The X server is a private Xvfb: nothing is shown on the user's screen.
 
@@ -59,6 +67,11 @@ EXAMPLES="quick-min widgets-min"
 [ -f "$QT_SOURCE_DIR/qtserialport/src/serialport/qserialport_zephyr.cpp" ] \
     && EXAMPLES="$EXAMPLES serialport-min"
 [ -d "$QT_SOURCE_DIR/qtsensors/src/plugins/sensors/zephyr" ] && EXAMPLES="$EXAMPLES sensors-min"
+# QtXml and QtSql are in qtbase; the Stage 1 install says whether it has them.
+[ -f "$QT_ZEPHYR_PREFIX/lib/libQt6Xml.a" ] && EXAMPLES="$EXAMPLES xml-min"
+[ -f "$QT_ZEPHYR_PREFIX/lib/libQt6Sql.a" ] && EXAMPLES="$EXAMPLES sql-min"
+# ONLY="name ..." runs just those examples (to work on one).
+[ -z "${ONLY:-}" ] || EXAMPLES="$ONLY"
 # A Qt Core application: no Qt GUI, QML or fonts.
 CORE_ONLY="-DCONFIG_QT_GUI=n -DCONFIG_QT_QML=n -DCONFIG_QT_QUICK_CONTROLS=n -DCONFIG_QT_SVG=n
            -DCONFIG_QT_EMBEDDED_ROBOTO_FONT=n"
@@ -72,6 +85,8 @@ extra_args() {
                           -DEXTRA_DTC_OVERLAY_FILE=$LAYER/examples/serialport-min/emul.overlay" ;;
     sensors-min) echo "$CORE_ONLY -DCONFIG_QT_SENSORS=y
                        -DEXTRA_DTC_OVERLAY_FILE=$LAYER/examples/sensors-min/emul.overlay" ;;
+    xml-min) echo "$CORE_ONLY -DCONFIG_QT_XML=y" ;;
+    sql-min) echo "$CORE_ONLY -DCONFIG_QT_SQL=y" ;;
     esac
 }
 

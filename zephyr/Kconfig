@@ -68,7 +68,10 @@ config QT_XML
 	default n
 	help
 	  Pull libQt6Xml.a in.  For apps that parse / produce XML --
-	  e.g. cm5_v9_runtime reads its screen layouts as XML.
+	  e.g. cm5_v9_runtime reads its screen layouts as XML.  Needs a Qt
+	  built with FEATURE_xml=ON (WITH_XML=1 of
+	  build-qt-zephyr-native-sim.sh).  Checked on native_sim by
+	  examples/xml-min.
 
 config QT_SVG
 	bool "Link Qt SVG image-format plugin"
@@ -82,7 +85,25 @@ config QT_SQL
 	  Pull libQt6Sql.a and libqsqlite.a (bundled SQLite 3.51) in.
 	  Provides QSqlDatabase / QSqlQuery / QSqlTableModel with the
 	  SQLite driver.  Uses in-memory databases (:memory:) by default
-	  since Zephyr typically has no mounted filesystem.
+	  since Zephyr typically has no mounted filesystem.  Needs a Qt
+	  built with FEATURE_sql=ON (WITH_SQL=1 of
+	  build-qt-zephyr-native-sim.sh).  Checked on native_sim by
+	  examples/sql-min: in-memory, and a file of the host (native_sim
+	  is a Linux process).  A database file on a board needs a mounted
+	  file system and SQLite's Unix file code on Zephyr's POSIX layer:
+	  not checked.
+
+config QT_CONCURRENT
+	bool "Link Qt Concurrent (QtConcurrent::run, mapped, ...)"
+	default n
+	depends on QT_THREAD
+	help
+	  Pull libQt6Concurrent.a in; QFuture, QPromise and QFutureWatcher
+	  are in Qt Core, built with it. Needs a Qt built with threads, as
+	  CONFIG_QT_THREAD says, and with FEATURE_concurrent=ON and
+	  FEATURE_future=ON (build-qt-zephyr-rpi4.sh with WITH_THREADS=1 does).
+	  Without threads Qt's QThreadPool queues a task on the event loop, so
+	  the blocking calls of QtConcurrent would wait for ever.
 
 config QT_THREAD
 	bool "Qt built with threads (FEATURE_thread=ON)"

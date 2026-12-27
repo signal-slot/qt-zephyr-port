@@ -21,7 +21,9 @@
 # Environment: QT_SOURCE_DIR (required, the qt6-for-zephyr checkout),
 # QT_HOST_PATH (a host Qt of the same version: moc, rcc, qsb, ...),
 # ZEPHYR_BASE, PREFIX, BUILD_DIR, QT_SUBMODULES, CONFIGURE_ONLY (configure and
-# stop), WITH_NETWORK (0 or 1, default 0: QtNetwork, FEATURE_network=ON).
+# stop), WITH_NETWORK (0 or 1, default 0: QtNetwork, FEATURE_network=ON),
+# WITH_XML (0 or 1, default 0: QtXml), WITH_SQL (0 or 1, default 0: QtSql with
+# the SQLite driver of qtbase, bundled SQLite, static).
 #
 # WITH_NETWORK=1 builds QtNetwork against glibc's socket headers, and the
 # firmware calls glibc's sockets, not Zephyr's (CONFIG_POSIX_API=n on this
@@ -56,6 +58,18 @@ case "$WITH_NETWORK" in
     0|1) ;;
     *) error "WITH_NETWORK must be 0 or 1 (got '$WITH_NETWORK')" ;;
 esac
+
+WITH_XML="${WITH_XML:-0}"
+case "$WITH_XML" in
+    0|1) ;;
+    *) error "WITH_XML must be 0 or 1 (got '$WITH_XML')" ;;
+esac
+WITH_SQL="${WITH_SQL:-0}"
+case "$WITH_SQL" in
+    0|1) ;;
+    *) error "WITH_SQL must be 0 or 1 (got '$WITH_SQL')" ;;
+esac
+on_off() { [ "$1" = "1" ] && echo ON || echo OFF; }
 
 mkdir -p "$BUILD_DIR/empty-find-root"
 
@@ -166,6 +180,14 @@ CMAKE_OPTS=(
     -DFEATURE_system_png=OFF
 
     # Disable features that need OS/host services we don't have on Zephyr.
+    # QtConcurrent: off. Qt's QThreadPool without threads does not run a
+    # task in the calling thread: it queues the task on the event loop, so
+    # a blocking call (result(), waitForFinished(), blockingMap()) of
+    # QtConcurrent waits for a task that only the waiting thread could run.
+    # QtConcurrent is for threads, which are checked on QEMU (tools/check.sh
+    # threads), not here: QMutex and QWaitCondition call pthread, which is
+    # Zephyr's POSIX layer on a board but glibc here, and a glibc lock that
+    # blocks stops the simulator, which has one running thread.
     -DFEATURE_concurrent=OFF
     -DFEATURE_dbus=OFF
     -DFEATURE_dlopen=OFF
@@ -218,14 +240,26 @@ CMAKE_OPTS=(
     -DFEATURE_process=OFF
     -DFEATURE_processenvironment=OFF
     -DFEATURE_sharedmemory=OFF
-    -DFEATURE_sql=OFF
+    # QtSql: WITH_SQL. Only the SQLite driver, with qtbase's own SQLite: the
+    # other drivers need client libraries of a database server.
+    -DFEATURE_sql=$(on_off "$WITH_SQL")
+    -DFEATURE_sql_sqlite=$(on_off "$WITH_SQL")
+    -DFEATURE_system_sqlite=OFF
+    -DFEATURE_sql_psql=OFF
+    -DFEATURE_sql_mysql=OFF
+    -DFEATURE_sql_odbc=OFF
+    -DFEATURE_sql_oci=OFF
+    -DFEATURE_sql_db2=OFF
+    -DFEATURE_sql_ibase=OFF
+    -DFEATURE_sql_mimer=OFF
     -DFEATURE_system_doubleconversion=OFF
     -DFEATURE_systemsemaphore=OFF
     # QtTest: Qt's own autotests run on native_sim (tools/check-autotests.sh).
     # A test program only links it when it asks for Qt::Test.
     -DFEATURE_testlib=ON
     -DFEATURE_thread=OFF
-    -DFEATURE_xml=OFF
+    # QtXml: WITH_XML.
+    -DFEATURE_xml=$(on_off "$WITH_XML")
     -DFEATURE_zstd=OFF
 
     # Qt's compile-test feature detection misjudges glibc/Linux-only

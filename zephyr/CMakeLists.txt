@@ -482,6 +482,14 @@ if(CONFIG_QT_XML)
     )
 endif()
 
+if(CONFIG_QT_CONCURRENT)
+    if(NOT EXISTS "${QT_ZEPHYR_PREFIX}/lib/libQt6Concurrent.a")
+        message(FATAL_ERROR "qt-zephyr-port: CONFIG_QT_CONCURRENT=y needs QtConcurrent in "
+            "${QT_ZEPHYR_PREFIX}; build Stage 1 with FEATURE_concurrent=ON (WITH_CONCURRENT=1).")
+    endif()
+    target_include_directories(app PRIVATE "${QT_ZEPHYR_PREFIX}/include/QtConcurrent")
+endif()
+
 if(CONFIG_QT_SQL)
     _qza_module_private_dir(QtSql _qza_sql_private)
     target_include_directories(app PRIVATE
