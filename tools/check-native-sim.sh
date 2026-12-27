@@ -9,6 +9,8 @@
 #
 # An example without pixels.txt has no screen to check: it tests itself and
 # prints a line "PASS" or "FAIL", which decides. Such are
+# - examples/clock-min: Qt's clock (QElapsedTimer, QDeadlineTimer) is
+#   Zephyr's (k_timer, k_uptime), always checked;
 # - examples/canbus-min: QCanBus on Zephyr's emulated controller
 #   can_loopback0, checked when the qtserialbus of QT_SOURCE_DIR has the
 #   zephyrcan plugin;
@@ -17,12 +19,18 @@
 #   QT_SOURCE_DIR has the Zephyr backend;
 # - examples/sensors-min: QSensor on two emulated sensors of the example's
 #   devicetree overlay, checked when the qtsensors of QT_SOURCE_DIR has the
-#   zephyr plugin.
-#
+#   zephyr plugin;
+# - examples/modbus-min: Modbus RTU (QtSerialBus) over QSerialPort on two
+#   emulated UARTs wired to each other, checked when both canbus-min and
+#   serialport-min are (check.sh builds QtSerialBus only then);
 # - examples/xml-min: QDomDocument and the QXmlStream classes, checked when
 #   the Stage 1 install has QtXml (libQt6Xml.a);
 # - examples/sql-min: QtSql with the SQLite driver on an in-memory database,
-#   checked when the Stage 1 install has QtSql (libQt6Sql.a).
+#   checked when the Stage 1 install has QtSql (libQt6Sql.a);
+# - examples/websocket-min, httpserver-min and mqtt-min: the stock
+#   QtWebSockets, QtHttpServer and QtMqtt over the loopback address (the
+#   host's sockets on native_sim), checked when the Stage 1 install has
+#   QtNetwork (check.sh builds the three modules then).
 # QtConcurrent is not here: it needs Qt's threads, which are checked on QEMU
 # (tools/check.sh threads, examples/concurrent-min).
 #
@@ -62,14 +70,18 @@ done
 # Each example is built, run and compared on its own. Its expected pixels are
 # in examples/<name>/pixels.txt, one "x,y colour description" per line.
 # EXTRA_CMAKE_ARGS: what the example needs beyond the defaults of qt-app/.
-EXAMPLES="quick-min widgets-min"
+EXAMPLES="quick-min widgets-min clock-min"
 [ -d "$QT_SOURCE_DIR/qtserialbus/src/plugins/canbus/zephyrcan" ] && EXAMPLES="$EXAMPLES canbus-min"
 [ -f "$QT_SOURCE_DIR/qtserialport/src/serialport/qserialport_zephyr.cpp" ] \
     && EXAMPLES="$EXAMPLES serialport-min"
 [ -d "$QT_SOURCE_DIR/qtsensors/src/plugins/sensors/zephyr" ] && EXAMPLES="$EXAMPLES sensors-min"
+[ -d "$QT_SOURCE_DIR/qtserialbus/src/plugins/canbus/zephyrcan" ] \
+    && [ -f "$QT_SOURCE_DIR/qtserialport/src/serialport/qserialport_zephyr.cpp" ] \
+    && EXAMPLES="$EXAMPLES modbus-min"
 # QtXml and QtSql are in qtbase; the Stage 1 install says whether it has them.
 [ -f "$QT_ZEPHYR_PREFIX/lib/libQt6Xml.a" ] && EXAMPLES="$EXAMPLES xml-min"
 [ -f "$QT_ZEPHYR_PREFIX/lib/libQt6Sql.a" ] && EXAMPLES="$EXAMPLES sql-min"
+[ -f "$QT_ZEPHYR_PREFIX/lib/libQt6Network.a" ] && EXAMPLES="$EXAMPLES websocket-min httpserver-min mqtt-min"
 # ONLY="name ..." runs just those examples (to work on one).
 [ -z "${ONLY:-}" ] || EXAMPLES="$ONLY"
 # A Qt Core application: no Qt GUI, QML or fonts.
@@ -83,8 +95,14 @@ extra_args() {
     # CONFIG_EMUL: Zephyr's emulated UART (zephyr,uart-emul) depends on it.
     serialport-min) echo "$CORE_ONLY -DCONFIG_QT_SERIALPORT=y -DCONFIG_EMUL=y
                           -DEXTRA_DTC_OVERLAY_FILE=$LAYER/examples/serialport-min/emul.overlay" ;;
+    # The example's native_sim.conf says why it needs each setting.
+    modbus-min) echo "$CORE_ONLY -DEXTRA_CONF_FILE=$LAYER/examples/modbus-min/native_sim.conf
+                      -DEXTRA_DTC_OVERLAY_FILE=$LAYER/examples/modbus-min/emul.overlay" ;;
+    websocket-min|httpserver-min|mqtt-min) echo "$CORE_ONLY" ;;
     sensors-min) echo "$CORE_ONLY -DCONFIG_QT_SENSORS=y
                        -DEXTRA_DTC_OVERLAY_FILE=$LAYER/examples/sensors-min/emul.overlay" ;;
+    # 1 ms ticks: the example compares clocks to 2 ms.
+    clock-min) echo "$CORE_ONLY -DCONFIG_SYS_CLOCK_TICKS_PER_SEC=1000" ;;
     xml-min) echo "$CORE_ONLY -DCONFIG_QT_XML=y" ;;
     sql-min) echo "$CORE_ONLY -DCONFIG_QT_SQL=y" ;;
     esac
