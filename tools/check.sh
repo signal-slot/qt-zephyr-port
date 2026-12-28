@@ -136,9 +136,12 @@ QT_BRANCH="${QT_BRANCH:-dev}"
 SUPER_URL=https://github.com/signal-slot/qt6-for-zephyr.git
 SUBMODULES="qtbase qtdeclarative qtshadertools qtsvg qtquicktimeline qtquick3d qtserialbus qtserialport qtsensors
             qtwebsockets qthttpserver qtmqtt qtcoap qtconnectivity
-            qtwebchannel qtgrpc qtremoteobjects"
+            qtwebchannel qtgrpc qtremoteobjects qtscxml qt5compat qtimageformats"
 # The modules Stage 1 builds (build-qt-zephyr-native-sim.sh, QT_SUBMODULES).
-STAGE1_MODULES="qtbase;qtdeclarative;qtsvg;qtshadertools;qtquicktimeline;qtquick3d"
+# Stock modules that build unmodified and work without threads: Qt State
+# Machine and Qt SCXML (qtscxml), Core5Compat (qt5compat) and Qt Image
+# Formats.
+STAGE1_MODULES="qtbase;qtdeclarative;qtsvg;qtshadertools;qtquicktimeline;qtquick3d;qtscxml;qt5compat;qtimageformats"
 mkdir -p "$Q6Z_WORK" || exit 2
 own_sources=1
 [ -n "${QT_SOURCE_DIR:-}" ] && own_sources=0
@@ -219,10 +222,11 @@ module_dir() { # <submodule>
 
 # The modules whose tools a Stage 1 runs on the host (Qt Quick 3D: balsam,
 # shadergen, ...; QtGrpc: the protoc plugins qtprotobufgen and qtgrpcgen;
-# QtRemoteObjects: repc). QtGrpc's tools need libprotobuf and protoc on the
-# host (libprotobuf-dev, libprotoc-dev, protobuf-compiler).
+# QtRemoteObjects: repc; Qt SCXML: qscxmlc, which qt_add_statecharts
+# runs). QtGrpc's tools need libprotobuf and protoc on the host
+# (libprotobuf-dev, libprotoc-dev, protobuf-compiler).
 host_modules() {
-    local modules="qtbase qtshadertools qtdeclarative qtquicktimeline qtquick3d"
+    local modules="qtbase qtshadertools qtdeclarative qtquicktimeline qtquick3d qtscxml"
     if has_protobuf_host; then modules="$modules qtgrpc"; fi
     if has_remoteobjects; then modules="$modules qtremoteobjects"; fi
     echo "$modules"

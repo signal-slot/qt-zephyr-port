@@ -288,6 +288,13 @@ CMAKE_OPTS=(
     -DFEATURE_glib=OFF
     -DFEATURE_icu=OFF
     -DFEATURE_jpeg=ON
+    # qtimageformats (an optional dependency of qtdeclarative, built when it is
+    # checked out, as tools/check.sh does) builds the TIFF
+    # plugin, but its libtiff OS layer (tif_unix.c) is only compiled when
+    # CMake's UNIX is true, which it is not under CMAKE_SYSTEM_NAME=Zephyr;
+    # linking then fails with undefined _TIFFmalloc / _TIFFmemcpy / ...
+    # Kept off: TIFF is of little use on a device (decided 2026-12-28).
+    -DFEATURE_tiff=OFF
     -DFEATURE_library=OFF
     # QtNetwork: WITH_NETWORK (the socket headers are in the toolchain file).
     -DFEATURE_network=$([ "$WITH_NETWORK" = "1" ] && echo ON || echo OFF)

@@ -49,7 +49,20 @@
 #   peripheral role against a central in Bumble; Zephyr's HCI driver
 #   reaches the simulated controller of peer.py over TCP. Checked when
 #   the qtconnectivity of QT_SOURCE_DIR has the Zephyr backend; skipped,
-#   with a message, when there is no Bumble (BUMBLE_VENV below).
+#   with a message, when there is no Bumble (BUMBLE_VENV below);
+# - examples/scxml-min: QStateMachine, and a Qt SCXML chart compiled by
+#   qscxmlc and read at run time, checked when the Stage 1 install has
+#   QtScxml (libQt6Scxml.a);
+# - examples/core5compat-min: QTextCodec, QRegExp and QStringRef of
+#   Core5Compat, checked when the Stage 1 install has it
+#   (libQt6Core5Compat.a);
+# - examples/imageformats-min: WebP, WBMP, ICNS and TGA through
+#   QImageWriter and QImageReader, in an app that links only Qt Gui (the
+#   plugins come as Qt Gui's defaults), checked when the Stage 1 install
+#   has the WebP plugin of Qt Image Formats (plugins/imageformats/libqwebp.a);
+# - examples/plugins-min: an app that links only Qt Core and Qt Gui reads an
+#   SVG file through Qt Gui's default "svg" plugin, which a static Qt links
+#   into every executable.
 # QtConcurrent is not here: it needs Qt's threads, which are checked on QEMU
 # (tools/check.sh threads, examples/concurrent-min).
 #
@@ -96,7 +109,7 @@ done
 # Each example is built, run and compared on its own. Its expected pixels are
 # in examples/<name>/pixels.txt, one "x,y colour description" per line.
 # EXTRA_CMAKE_ARGS: what the example needs beyond the defaults of qt-app/.
-EXAMPLES="quick-min widgets-min clock-min"
+EXAMPLES="quick-min widgets-min clock-min plugins-min"
 [ -d "$QT_SOURCE_DIR/qtserialbus/src/plugins/canbus/zephyrcan" ] && EXAMPLES="$EXAMPLES canbus-min"
 [ -f "$QT_SOURCE_DIR/qtserialport/src/serialport/qserialport_zephyr.cpp" ] \
     && EXAMPLES="$EXAMPLES serialport-min"
@@ -114,6 +127,9 @@ EXAMPLES="quick-min widgets-min clock-min"
 [ -f "$QT_ZEPHYR_PREFIX/lib/libQt6RemoteObjects.a" ] && EXAMPLES="$EXAMPLES remoteobjects-min"
 [ -f "$QT_SOURCE_DIR/qtconnectivity/src/bluetooth/qlowenergycontroller_zephyr.cpp" ] \
     && [ -f "$QT_ZEPHYR_PREFIX/lib/libQt6Bluetooth.a" ] && EXAMPLES="$EXAMPLES ble-min ble-peripheral-min"
+[ -f "$QT_ZEPHYR_PREFIX/lib/libQt6Scxml.a" ] && EXAMPLES="$EXAMPLES scxml-min"
+[ -f "$QT_ZEPHYR_PREFIX/lib/libQt6Core5Compat.a" ] && EXAMPLES="$EXAMPLES core5compat-min"
+[ -f "$QT_ZEPHYR_PREFIX/plugins/imageformats/libqwebp.a" ] && EXAMPLES="$EXAMPLES imageformats-min"
 # ONLY="name ..." runs just those examples (to work on one).
 [ -z "${ONLY:-}" ] || EXAMPLES="$ONLY"
 # A Qt Core application: no Qt GUI, QML or fonts.
@@ -131,6 +147,7 @@ extra_args() {
     modbus-min) echo "$CORE_ONLY -DEXTRA_CONF_FILE=$LAYER/examples/modbus-min/native_sim.conf
                       -DEXTRA_DTC_OVERLAY_FILE=$LAYER/examples/modbus-min/emul.overlay" ;;
     websocket-min|httpserver-min|mqtt-min|coap-min|protobuf-min|webchannel-min|remoteobjects-min) echo "$CORE_ONLY" ;;
+    scxml-min|core5compat-min|imageformats-min) echo "$CORE_ONLY" ;;
     sensors-min) echo "$CORE_ONLY -DCONFIG_QT_SENSORS=y
                        -DEXTRA_DTC_OVERLAY_FILE=$LAYER/examples/sensors-min/emul.overlay" ;;
     # 1 ms ticks: the example compares clocks to 2 ms.

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- A traffic light. "next" goes red, green, yellow; yellow goes back to
+     red by itself after 50 ms (a delayed send, so Qt's timers run it);
+     "stop", in any colour, ends the chart. SCXML allows transitions only
+     in states, so the colours are children of "running", which has it.
+     The null data model needs no JavaScript. -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
+       name="TrafficLight" datamodel="null" initial="running">
+    <state id="running" initial="red">
+        <state id="red">
+            <transition event="next" target="green"/>
+        </state>
+        <state id="green">
+            <transition event="next" target="yellow"/>
+        </state>
+        <state id="yellow">
+            <onentry><send event="timeout" delay="50ms"/></onentry>
+            <transition event="timeout" target="red"/>
+        </state>
+        <transition event="stop" target="done"/>
+    </state>
+    <final id="done"/>
+</scxml>
