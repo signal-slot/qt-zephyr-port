@@ -151,13 +151,22 @@ if(CONFIG_QT_THREAD)
         endif()
     endforeach()
     # QThread on k_threads needs <zephyr/kernel.h>, so it is built here, like
-    # the event dispatcher. Stage 1 compiled QMutex and QWaitCondition against
-    # stand-ins for <pthread.h> and <semaphore.h>; the ABI check compares them
-    # with this Zephyr's.
+    # the event dispatcher. Stage 1 compiled QMutex against stand-ins for
+    # <pthread.h> and <semaphore.h>; the ABI check compares them with this
+    # Zephyr's.
     target_sources(app PRIVATE
         "${QT_QTBASE_SOURCE}/src/corelib/thread/qthread_zephyr.cpp"
         "${CMAKE_CURRENT_LIST_DIR}/../src/qzephyr_thread_abi_check.c"
     )
+    # QWaitCondition on k_mutex and k_condvar, built here for the same
+    # reason. Zephyr's POSIX mutexes and condition variables come from fixed
+    # pools, and Qt makes two QWaitConditions per QFuture: on the POSIX ones
+    # (qwaitcondition_unix.cpp) a few hundred futures used the pools up. A
+    # qtbase without this file has the Unix one in Stage 1.
+    if(EXISTS "${QT_QTBASE_SOURCE}/src/corelib/thread/qwaitcondition_zephyr.cpp")
+        target_sources(app PRIVATE
+            "${QT_QTBASE_SOURCE}/src/corelib/thread/qwaitcondition_zephyr.cpp")
+    endif()
     # libstdc++ on C11 threads includes Zephyr's <threads.h>, which is
     # written for C: g++ has no _Noreturn, and its `#define thread_local
     # _Thread_local` (C++ has the keyword, not a macro) breaks every later
