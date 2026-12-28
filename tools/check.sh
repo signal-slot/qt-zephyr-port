@@ -136,7 +136,7 @@ QT_BRANCH="${QT_BRANCH:-dev}"
 SUPER_URL=https://github.com/signal-slot/qt6-for-zephyr.git
 SUBMODULES="qtbase qtdeclarative qtshadertools qtsvg qtquicktimeline qtquick3d qtserialbus qtserialport qtsensors
             qtwebsockets qthttpserver qtmqtt qtcoap qtconnectivity
-            qtwebchannel qtgrpc qtremoteobjects qtscxml qt5compat qtimageformats"
+            qtwebchannel qtgrpc qtremoteobjects qtscxml qt5compat qtimageformats qtopcua"
 # The modules Stage 1 builds (build-qt-zephyr-native-sim.sh, QT_SUBMODULES).
 # Stock modules that build unmodified and work without threads: Qt State
 # Machine and Qt SCXML (qtscxml), Core5Compat (qt5compat) and Qt Image
@@ -169,6 +169,13 @@ die() { echo "check: FAIL: $*" >&2; exit 1; }
 #   client in a QThread, which starts nothing in a Qt without threads, so
 #   no request is ever sent; the fork keeps the client in its own thread
 #   then (QT_CONFIG(thread) in qcoapclient.cpp, the mark).
+# - With QtNetwork, Qt OPC UA of qtopcua-for-zephyr. Stock Qt OPC UA runs
+#   its open62541 backend in a QThread, which starts nothing in a Qt
+#   without threads; the fork keeps the backend in the client's thread
+#   then (QT_CONFIG(thread) in qopen62541client.cpp, the mark). On
+#   native_sim only: the copy of open62541 in Qt has only its POSIX
+#   network layer, which needs headers Zephyr does not have
+#   (sys/ioctl.h, ifaddrs.h); native_sim has the host's.
 has_canbus() { [ -d "$QT_SOURCE_DIR/qtserialbus/src/plugins/canbus/zephyrcan" ]; }
 has_serialport() { [ -f "$QT_SOURCE_DIR/qtserialport/src/serialport/qserialport_zephyr.cpp" ]; }
 has_bluetooth() { [ -f "$QT_SOURCE_DIR/qtconnectivity/src/bluetooth/qlowenergycontroller_zephyr.cpp" ]; }
@@ -182,6 +189,9 @@ has_protobuf_host() {
 }
 has_remoteobjects() { grep -q 'TARGET Qt::Network' "$QT_SOURCE_DIR/qtremoteobjects/src/CMakeLists.txt" 2> /dev/null; }
 has_coap() { grep -q 'QT_CONFIG(thread)' "$QT_SOURCE_DIR/qtcoap/src/coap/qcoapclient.cpp" 2> /dev/null; }
+has_opcua() {
+    grep -q 'QT_CONFIG(thread)' "$QT_SOURCE_DIR/qtopcua/src/plugins/opcua/open62541/qopen62541client.cpp" 2> /dev/null
+}
 canbus_needs_network() {
     has_canbus && ! grep -q '"modbus-tcp"' "$QT_SOURCE_DIR/qtserialbus/src/serialbus/configure.cmake"
 }
@@ -192,6 +202,7 @@ stage1_modules() {
     if has_canbus; then modules="$modules;qtserialbus"; fi
     if [ "$(with_network)" = 1 ]; then modules="$modules;qtwebsockets;qthttpserver;qtmqtt"; fi
     if [ "$(with_network)" = 1 ] && has_coap; then modules="$modules;qtcoap"; fi
+    if [ "$(with_network)" = 1 ] && has_opcua; then modules="$modules;qtopcua"; fi
     if has_serialport; then modules="$modules;qtserialport"; fi
     modules="$modules;qtwebchannel"
     if has_protobuf_host; then modules="$modules;qtgrpc"; fi
@@ -223,12 +234,14 @@ module_dir() { # <submodule>
 # The modules whose tools a Stage 1 runs on the host (Qt Quick 3D: balsam,
 # shadergen, ...; QtGrpc: the protoc plugins qtprotobufgen and qtgrpcgen;
 # QtRemoteObjects: repc; Qt SCXML: qscxmlc, which qt_add_statecharts
-# runs). QtGrpc's tools need libprotobuf and protoc on the host
+# runs; Qt OPC UA: qopcuaxmldatatypes2cpp, which its configure needs).
+# QtGrpc's tools need libprotobuf and protoc on the host
 # (libprotobuf-dev, libprotoc-dev, protobuf-compiler).
 host_modules() {
     local modules="qtbase qtshadertools qtdeclarative qtquicktimeline qtquick3d qtscxml"
     if has_protobuf_host; then modules="$modules qtgrpc"; fi
     if has_remoteobjects; then modules="$modules qtremoteobjects"; fi
+    if has_opcua; then modules="$modules qtopcua"; fi
     echo "$modules"
 }
 
@@ -261,6 +274,13 @@ qt_version() {
 modules_state() { # <module...>
     local m
     for m in "$@"; do
+        # A QT_MODULE_DIRS copy without .git: git would answer for
+        # qt6-for-zephyr, so its files are hashed.
+        if [ ! -e "$QT_SOURCE_DIR/$m/.git" ]; then
+            (cd "$QT_SOURCE_DIR/$m" && find . -type f ! -name .q6z-copy -print0 \
+                | LC_ALL=C sort -z | xargs -0 sha1sum) || return 1
+            continue
+        fi
         git -C "$QT_SOURCE_DIR/$m" rev-parse "HEAD^{tree}" || return 1
         git -C "$QT_SOURCE_DIR/$m" diff HEAD
         git -C "$QT_SOURCE_DIR/$m" ls-files --others --exclude-standard

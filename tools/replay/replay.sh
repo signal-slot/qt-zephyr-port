@@ -115,7 +115,7 @@ W="$Q6Z_WORK/replay"
 # Every module that our .gitmodules points at a fork (../<module>-for-zephyr.git).
 # super() stops when our branch names a fork that is not here.
 FORKS="qtbase qtdeclarative qtquick3d qtshadertools qtserialbus qtserialport qtsensors qtcoap
-       qthttpserver qtconnectivity"
+       qthttpserver qtconnectivity qtopcua"
 # The modules the check builds from the forks: all of them.
 CHECKED="$FORKS"
 ORG=signal-slot

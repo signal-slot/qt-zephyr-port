@@ -62,7 +62,13 @@
 #   has the WebP plugin of Qt Image Formats (plugins/imageformats/libqwebp.a);
 # - examples/plugins-min: an app that links only Qt Core and Qt Gui reads an
 #   SVG file through Qt Gui's default "svg" plugin, which a static Qt links
-#   into every executable.
+#   into every executable;
+# - examples/opcua-min: Qt OPC UA's open62541 backend against open62541's
+#   server, which runs as a program of the host built here from the copy in
+#   the Qt sources (a Qt without threads has the backend in the main thread,
+#   where some of its calls wait for the answer), checked when the Stage 1
+#   install has Qt OPC UA (libQt6OpcUa.a; check.sh builds it with QtNetwork
+#   when the qtopcua of QT_SOURCE_DIR is qtopcua-for-zephyr's).
 # QtConcurrent is not here: it needs Qt's threads, which are checked on QEMU
 # (tools/check.sh threads, examples/concurrent-min).
 #
@@ -130,6 +136,7 @@ EXAMPLES="quick-min widgets-min clock-min plugins-min"
 [ -f "$QT_ZEPHYR_PREFIX/lib/libQt6Scxml.a" ] && EXAMPLES="$EXAMPLES scxml-min"
 [ -f "$QT_ZEPHYR_PREFIX/lib/libQt6Core5Compat.a" ] && EXAMPLES="$EXAMPLES core5compat-min"
 [ -f "$QT_ZEPHYR_PREFIX/plugins/imageformats/libqwebp.a" ] && EXAMPLES="$EXAMPLES imageformats-min"
+[ -f "$QT_ZEPHYR_PREFIX/lib/libQt6OpcUa.a" ] && EXAMPLES="$EXAMPLES opcua-min"
 # ONLY="name ..." runs just those examples (to work on one).
 [ -z "${ONLY:-}" ] || EXAMPLES="$ONLY"
 # A Qt Core application: no Qt GUI, QML or fonts.
@@ -147,7 +154,7 @@ extra_args() {
     modbus-min) echo "$CORE_ONLY -DEXTRA_CONF_FILE=$LAYER/examples/modbus-min/native_sim.conf
                       -DEXTRA_DTC_OVERLAY_FILE=$LAYER/examples/modbus-min/emul.overlay" ;;
     websocket-min|httpserver-min|mqtt-min|coap-min|protobuf-min|webchannel-min|remoteobjects-min) echo "$CORE_ONLY" ;;
-    scxml-min|core5compat-min|imageformats-min) echo "$CORE_ONLY" ;;
+    scxml-min|core5compat-min|imageformats-min|opcua-min) echo "$CORE_ONLY" ;;
     sensors-min) echo "$CORE_ONLY -DCONFIG_QT_SENSORS=y
                        -DEXTRA_DTC_OVERLAY_FILE=$LAYER/examples/sensors-min/emul.overlay" ;;
     # 1 ms ticks: the example compares clocks to 2 ms.
@@ -217,6 +224,27 @@ ble_peer_stop() {
     peer_pid=
 }
 
+# Builds opcua-min's server with the host's compiler, from the example and
+# the copy of open62541 in the Qt sources, starts it and waits until it
+# listens. Sets opcua_server_pid.
+start_opcua_server() { # example-dir build-dir
+    local o62="$QT_SOURCE_DIR/qtopcua/src/3rdparty/open62541" i
+    if ! cc -O1 -I"$o62" -I"$1" -o "$2/opcua-server" "$1/opcua_min_server_main.c" \
+            "$1/opcua_min_server.c" "$o62/open62541.c" -lpthread -lm > "$2/server-build.log" 2>&1; then
+        echo "check-native-sim: opcua-min: FAIL (host server build), log: $2/server-build.log"
+        return 1
+    fi
+    "$2/opcua-server" > "$2/server.log" 2>&1 &
+    opcua_server_pid=$!
+    for i in $(seq 50); do
+        (exec 3<> /dev/tcp/127.0.0.1/48400) 2> /dev/null && return 0
+        sleep 0.2
+    done
+    kill "$opcua_server_pid" 2> /dev/null
+    echo "check-native-sim: opcua-min: FAIL (the host server did not listen on 48400), log: $2/server.log"
+    return 1
+}
+
 check_example() { # name
     local name="$1" dir bdir shot fail=0 got x_y want what modules="$LAYER"
     # A Bluetooth example: it has a peer.py.
@@ -249,6 +277,13 @@ check_example() { # name
         command -v ss > /dev/null || { echo "check-native-sim: $name: FAIL ('ss' not found)"; return 1; }
         ble_peer_start "$dir" "$bdir" || { echo "check-native-sim: $name: FAIL (peer)"; return 1; }
         run_args="$BT_ARGS" stop_at=30
+    fi
+
+    # opcua-min's server, as a program of the host (see the top).
+    local server_pid=""
+    if [ "$name" = opcua-min ]; then
+        start_opcua_server "$dir" "$bdir" || return 1
+        server_pid=$opcua_server_pid
     fi
 
     # -stop_at: the simulator ends by itself. Killing it instead makes Zephyr
@@ -309,6 +344,10 @@ check_example() { # name
         fi
     fi
 
+    if [ -n "$server_pid" ]; then
+        kill "$server_pid" 2> /dev/null
+        wait "$server_pid" 2> /dev/null
+    fi
     [ $run_rc -eq 0 ] || { echo "  FAIL zephyr.exe exited with $run_rc"; fail=1; }
     if grep -q "programming error\|FATAL\|ASSERT" "$bdir/run.log"; then
         echo "  FAIL the run log has an error:"; grep "programming error\|FATAL\|ASSERT" "$bdir/run.log" | head -5; fail=1
