@@ -39,7 +39,12 @@
 #   build       build for at most BUILD_SLICE_SECS, then stop without an
 #               error. Run it as often as the machine needs (3 times on 8
 #               cores); once the build is complete it returns at once.
-#   stage1      build what is left, install
+#   stage1      build what is left, install, remove the build tree.
+#               Each Stage 1 (this one, and those of threads and
+#               rt1170-link) is kept like the host Qt, under a hash of all
+#               it is built from (see stage1_dir). When the one for these
+#               sources is there, configure, build and stage1 return at
+#               once, and threads and rt1170-link do not build it.
 #   native-sim  Stage 2, run under Xvfb, compare pixels (check-native-sim.sh)
 #   threads     the toolchain with C11 threads (tools/toolchain-threads,
 #               built once and kept, like the host Qt), Stage 1 for AArch64
@@ -105,6 +110,12 @@
 #   QT_HOST_PATH   a host Qt to use instead of the one the host step builds
 #   QT_HOST_ROOT   where the host step keeps what it built (default:
 #                  /opt/qt-host if it can write there, else $Q6Z_WORK/qt-host)
+#   QT_STAGE1_ROOT where the Stage 1 installs are kept (default:
+#                  /opt/qt-stage1 if it can write there, else
+#                  $Q6Z_WORK/qt-stage1). Before a build, kept host Qts and
+#                  Stage 1 installs that this run has not used are dropped,
+#                  the oldest first, while the disk has less room than the
+#                  build needs (make_room).
 #   ZEPHYR_BASE    Zephyr sources
 #   BUILD_SLICE_SECS  how long one `build` step may run (default 420)
 #   WITH_NETWORK   1 builds QtNetwork in Stage 1, 0 does not (the default
@@ -132,7 +143,6 @@ own_sources=1
 [ -n "${QT_SOURCE_DIR:-}" ] && own_sources=0
 QT_SOURCE_DIR="${QT_SOURCE_DIR:-$Q6Z_WORK/src}"
 BUILD_DIR="$Q6Z_WORK/build"
-PREFIX="$Q6Z_WORK/prefix"
 export QT_SOURCE_DIR ZEPHYR_BASE
 
 say() { echo "check: $*"; }
@@ -210,24 +220,43 @@ HOST_CONFIGURE="-release -unity-build -nomake examples -nomake tests
     -no-feature-quickcontrols2-fluentwinui3 -no-feature-quickcontrols2-macos
     -no-feature-quickcontrols2-ios -no-feature-quickcontrols2-windows"
 
+qt_version() {
+    local ver
+    ver=$(sed -n 's/^ *set(QT_REPO_MODULE_VERSION "\(.*\)")$/\1/p' "$QT_SOURCE_DIR/qtbase/.cmake.conf" 2> /dev/null)
+    [ -n "$ver" ] || die "$QT_SOURCE_DIR/qtbase/.cmake.conf has no version (run the sources step first)"
+    echo "$ver"
+}
+
+# The state of the given modules of the sources as they are now, for a hash:
+# each module's tree, with what is not committed yet. Fails when a module
+# cannot be read.
+modules_state() { # <module...>
+    local m
+    for m in "$@"; do
+        git -C "$QT_SOURCE_DIR/$m" rev-parse "HEAD^{tree}" || return 1
+        git -C "$QT_SOURCE_DIR/$m" diff HEAD
+        git -C "$QT_SOURCE_DIR/$m" ls-files --others --exclude-standard
+    done
+}
+
+# The directory where builds of <name> are kept between runs: <variable>
+# when it is set, else /opt/<name> when this machine lets us write there
+# (the pool's image makes /opt/qt-host), else $Q6Z_WORK/<name>.
+kept_root() { # <value of the variable> <name>
+    if [ -n "$1" ]; then echo "$1"
+    elif [ -w "/opt/$2" ] || mkdir "/opt/$2" 2> /dev/null; then echo "/opt/$2"
+    else echo "$Q6Z_WORK/$2"
+    fi
+}
+
 # Where the host Qt for the sources as they are now is kept: the version and
 # a hash of the three modules' trees, with what is not committed yet.
 host_qt_dir() {
-    local ver root key m
-    ver=$(sed -n 's/^ *set(QT_REPO_MODULE_VERSION "\(.*\)")$/\1/p' "$QT_SOURCE_DIR/qtbase/.cmake.conf" 2> /dev/null)
-    [ -n "$ver" ] || die "$QT_SOURCE_DIR/qtbase/.cmake.conf has no version (run the sources step first)"
-    key=$({ echo "$HOST_CONFIGURE"
-            for m in $HOST_MODULES; do
-                git -C "$QT_SOURCE_DIR/$m" rev-parse "HEAD^{tree}" || exit 1
-                git -C "$QT_SOURCE_DIR/$m" diff HEAD
-                git -C "$QT_SOURCE_DIR/$m" ls-files --others --exclude-standard
-            done; } | sha1sum | cut -c1-12) || die "cannot read the sources of $HOST_MODULES"
-    root="${QT_HOST_ROOT:-}"
-    if [ -z "$root" ]; then
-        root=/opt/qt-host
-        [ -w "$root" ] || root="$Q6Z_WORK/qt-host"
-    fi
-    echo "$root/$ver-$key"
+    local ver key
+    ver=$(qt_version) || exit 1
+    key=$({ echo "$HOST_CONFIGURE"; modules_state $HOST_MODULES || exit 1; } | sha1sum | cut -c1-12) \
+        || die "cannot read the sources of $HOST_MODULES"
+    echo "$(kept_root "${QT_HOST_ROOT:-}" qt-host)/$ver-$key"
 }
 
 step_host_path() {
@@ -241,9 +270,102 @@ host_qt() {
     if [ -z "${QT_HOST_PATH:-}" ]; then
         QT_HOST_PATH="$(host_qt_dir)" || exit 1
         [ -e "$QT_HOST_PATH/.done" ] || die "no host Qt for these sources yet: run the host step"
+        touch "$QT_HOST_PATH/.used"
     fi
     export QT_HOST_PATH
 }
+
+# A Stage 1 install is kept between runs, like the host Qt, and built again
+# only when something it is built from changed. It depends on the CPU, the
+# toolchain and the features, not on the board: boards differ in Stage 2
+# only. Its directory is named by a hash of all it is built from:
+# - the settings the step gives the build script (the modules, WITH_*),
+# - the build script and the other files of this repository it reads, which
+#   hold the configure flags,
+# - the toolchain, CMake and the host Qt (its tools generate code),
+# - Zephyr (the scripts give Stage 1 its headers), with what is not
+#   committed yet,
+# - the top level of qt6-for-zephyr (its CMake files), and every module of
+#   the checkout, with what is not committed yet. Every module, not only the
+#   ones this Stage 1 builds: that list is the build script's, and a module
+#   missing here would give a wrong PASS, while one too many only costs a
+#   build.
+# A build tree is about 30 to 40 GB, its install a few GB: the build tree is
+# removed once installed.
+stage1_dir() { # <target> <settings> <toolchain> <files of this repository...>
+    local target="$1" settings="$2" toolchain="$3" ver key m modules=""
+    shift 3
+    ver=$(qt_version) || exit 1
+    for m in $SUBMODULES; do
+        [ -e "$QT_SOURCE_DIR/$m/.git" ] && modules="$modules $m"
+    done
+    # shellcheck disable=SC2086
+    key=$({ echo "$settings"
+            (cd "$LAYER" && find "$@" -type f | LC_ALL=C sort | xargs sha1sum) || exit 1
+            echo "$toolchain"
+            cmake --version | head -1
+            echo "$QT_HOST_PATH"
+            zephyr_state || exit 1
+            git -C "$QT_SOURCE_DIR" ls-tree HEAD | grep -v '^160000 commit ' || exit 1
+            git -C "$QT_SOURCE_DIR" diff HEAD --ignore-submodules=all
+            modules_state $modules || exit 1; } | sha1sum | cut -c1-12) \
+        || die "cannot read what Stage 1 for $target is built from"
+    echo "$(kept_root "${QT_STAGE1_ROOT:-}" qt-stage1)/$target-$ver-$key"
+}
+
+# Zephyr as Stage 1 sees it: its commit and what is not committed yet.
+zephyr_state() {
+    git -C "$ZEPHYR_BASE" rev-parse "HEAD^{tree}" || return 1
+    git -C "$ZEPHYR_BASE" diff HEAD
+}
+
+# The version line of the SDK's toolchain, for stage1_dir.
+sdk_toolchain() { # <sdk>
+    echo "$1: $(cat "$1/sdk_version" 2> /dev/null)"
+}
+
+# Kept host Qts and Stage 1 installs take a few GB each, and the cache would
+# grow with each branch and each change. Before a build, drop the kept ones
+# that this run has not used, the least recently used first, until the disk
+# has the room the build needs. A run starts with the sources step; what is
+# named here (what this build reads) is never dropped.
+make_room() { # <GiB the build needs> <directories to keep...>
+    local need="$1" free d dir keep oldest
+    shift
+    while :; do
+        free=$(df -Pk "$Q6Z_WORK" | awk 'NR == 2 { print int($4 / 1048576) }')
+        [ "$free" -lt "$need" ] || return 0
+        oldest=""
+        for d in "$(kept_root "${QT_HOST_ROOT:-}" qt-host)"/*/.done \
+                 "$(kept_root "${QT_STAGE1_ROOT:-}" qt-stage1)"/*/.done; do
+            [ -e "$d" ] || continue
+            dir="$(dirname "$d")"
+            for keep in "$@"; do [ "$dir" = "$keep" ] && continue 2; done
+            [ -e "$dir/.used" ] || touch -r "$d" "$dir/.used"
+            [ -e "$Q6Z_WORK/run-start" ] && [ "$dir/.used" -nt "$Q6Z_WORK/run-start" ] && continue
+            # Only what is on the disk that needs the room.
+            [ "$(stat -c %d "$dir")" = "$(stat -c %d "$Q6Z_WORK")" ] || continue
+            if [ -z "$oldest" ] || [ "$dir/.used" -ot "$oldest/.used" ]; then oldest="$dir"; fi
+        done
+        if [ -z "$oldest" ]; then
+            say "only $free GiB free, $need GiB wanted; nothing kept that this run has not used"
+            return 0
+        fi
+        say "dropping $oldest (not used by this run) for room: $free GiB free, $need GiB wanted"
+        rm -rf "$oldest"
+    done
+}
+
+# The room each build needs on the disk, in GiB: its build tree and its
+# install, with some to spare. A whole gate (all, threads, rt1170-link) of
+# dev or 6.13 took at most 43 GiB more disk than before it (2026-12-28),
+# with each build tree removed once installed; what it keeps is about 3 GB:
+# host Qt 0.25, Stage 1 for native_sim 0.5, AArch64 0.44, RT1170 0.35,
+# and the threads toolchain 1.6.
+HOST_GIB=20
+NATIVE_SIM_GIB=45
+RT1170_GIB=35
+THREADS_GIB=45
 
 # Parallel jobs a machine of this memory can take: a C++ job of Qt can take
 # 2 GiB.
@@ -256,6 +378,8 @@ jobs_for_memory() {
 }
 
 step_sources() {
+    # A run starts here: what it uses from now on is not dropped for room.
+    touch "$Q6Z_WORK/run-start"
     if [ $own_sources -eq 0 ]; then say "sources: QT_SOURCE_DIR is given: $QT_SOURCE_DIR"; return; fi
     if [ ! -d "$QT_SOURCE_DIR/.git" ]; then
         logged "$Q6Z_WORK/sources.log" git clone --depth 1 -b "$QT_BRANCH" "$SUPER_URL" "$QT_SOURCE_DIR"
@@ -301,7 +425,9 @@ step_host() {
     if [ -e "$dir/.done" ]; then say "host: there: $dir"; return; fi
     # A build tree of other sources (an earlier run) is not continued.
     if [ "$(cat "$hb/.for" 2> /dev/null)" != "$dir" ]; then
-        rm -rf "$hb" && mkdir -p "$hb" "$(dirname "$dir")" || die "host: cannot make $hb"
+        rm -rf "$hb"
+        make_room "$HOST_GIB"
+        mkdir -p "$hb" "$(dirname "$dir")" || die "host: cannot make $hb"
         # QT_HOST_PATH in the environment would make this a cross build.
         # shellcheck disable=SC2086
         (cd "$hb" && env -u QT_HOST_PATH "$QT_SOURCE_DIR/configure" -prefix "$dir" \
@@ -315,7 +441,7 @@ step_host() {
         > "$Q6Z_WORK/host-build.log" 2>&1 || rc=$?
     case $rc in
         0)   logged "$Q6Z_WORK/host-install.log" cmake --install "$hb"
-             touch "$dir/.done"
+             touch "$dir/.done" "$dir/.used"
              rm -rf "$hb"
              say "host: built: $dir" ;;
         124) say "host: not complete yet ($(grep -o '^\[[0-9]*/[0-9]*\]' "$Q6Z_WORK/host-build.log" | tail -1)); run the host step again" ;;
@@ -332,17 +458,64 @@ step_host_all() {
     until [ -e "$(host_qt_dir)/.done" ]; do step_host || return 1; done
 }
 
+# What the gate's Stage 1 (native_sim) is built with, and where it is kept.
+native_sim_settings() {
+    echo "QT_SUBMODULES=$(stage1_modules) WITH_NETWORK=$(with_network) WITH_XML=1 WITH_SQL=1"
+}
+native_sim_dir() {
+    stage1_dir native-sim "$(native_sim_settings)" "$(gcc --version | head -1); $(g++ --version | head -1)" \
+        build-qt-zephyr-native-sim.sh
+}
+
+# The native_sim Stage 1 for these sources, for the steps that use it.
+native_sim_prefix() {
+    local dir
+    dir="$(native_sim_dir)" || exit 1
+    [ -e "$dir/.done" ] || die "no Stage 1 for these sources yet: run the configure and stage1 steps"
+    touch "$dir/.used"
+    echo "$dir"
+}
+
+# The configure, build and stage1 steps return at once when Stage 1 for these
+# sources is kept already (stage1_dir).
 step_configure() {
     host_qt
-    PREFIX="$PREFIX" BUILD_DIR="$BUILD_DIR" CONFIGURE_ONLY=1 QT_SUBMODULES="$(stage1_modules)" \
-        WITH_NETWORK="$(with_network)" WITH_XML=1 WITH_SQL=1 \
-        logged "$Q6Z_WORK/configure.log" bash "$LAYER/build-qt-zephyr-native-sim.sh"
-    say "configure: ok (host Qt: $QT_HOST_PATH)"
+    local dir settings
+    settings="$(native_sim_settings)"
+    dir="$(native_sim_dir)" || exit 1
+    if [ -e "$dir/.done" ]; then
+        touch "$dir/.used"
+        say "configure: not needed: Stage 1 for these sources is there: $dir"
+        return
+    fi
+    # A build tree of other sources (an earlier run) is not continued.
+    if [ "$(cat "$BUILD_DIR/.for" 2> /dev/null)" != "$dir" ]; then
+        rm -rf "$BUILD_DIR"
+        make_room "$NATIVE_SIM_GIB" "$QT_HOST_PATH"
+    fi
+    # shellcheck disable=SC2086
+    logged "$Q6Z_WORK/configure.log" env $settings PREFIX="$dir" BUILD_DIR="$BUILD_DIR" CONFIGURE_ONLY=1 \
+        bash "$LAYER/build-qt-zephyr-native-sim.sh"
+    echo "$dir" > "$BUILD_DIR/.for"
+    say "configure: ok (host Qt: $QT_HOST_PATH, install: $dir)"
+}
+
+# The native_sim Stage 1 directory when it still has to be built, after a
+# check that the build tree is for it; nothing when it is there.
+native_sim_to_build() {
+    local dir
+    dir="$(native_sim_dir)" || exit 1
+    [ -e "$dir/.done" ] && return
+    [ -f "$BUILD_DIR/build.ninja" ] && [ "$(cat "$BUILD_DIR/.for" 2> /dev/null)" = "$dir" ] \
+        || die "run the configure step first"
+    echo "$dir"
 }
 
 step_build() {
-    [ -f "$BUILD_DIR/build.ninja" ] || die "run the configure step first"
-    local rc=0
+    host_qt
+    local dir rc=0
+    dir="$(native_sim_to_build)" || exit 1
+    if [ -z "$dir" ]; then say "build: not needed: Stage 1 for these sources is there"; return; fi
     timeout "${BUILD_SLICE_SECS:-420}" cmake --build "$BUILD_DIR" --parallel "$(nproc)" \
         > "$Q6Z_WORK/build.log" 2>&1 || rc=$?
     case $rc in
@@ -355,23 +528,36 @@ step_build() {
 }
 
 step_stage1() {
-    [ -f "$BUILD_DIR/build.ninja" ] || die "run the configure step first"
+    host_qt
+    local dir
+    dir="$(native_sim_to_build)" || exit 1
+    if [ -z "$dir" ]; then
+        dir="$(native_sim_prefix)" || exit 1
+        say "stage1: there ($(find "$dir/lib" -maxdepth 1 -name '*.a' | wc -l) static libraries in $dir/lib)"
+        return
+    fi
     logged "$Q6Z_WORK/stage1.log" cmake --build "$BUILD_DIR" --parallel "$(nproc)"
     logged "$Q6Z_WORK/install.log" cmake --install "$BUILD_DIR"
-    say "stage1: ok ($(find "$PREFIX/lib" -maxdepth 1 -name '*.a' | wc -l) static libraries in $PREFIX/lib)"
+    touch "$dir/.done" "$dir/.used"
+    rm -rf "$BUILD_DIR"
+    say "stage1: ok ($(find "$dir/lib" -maxdepth 1 -name '*.a' | wc -l) static libraries in $dir/lib)"
 }
 
 step_native_sim() {
     host_qt
+    local prefix
+    prefix="$(native_sim_prefix)" || exit 1
     rm -rf "$Q6Z_WORK/check"
-    QT_ZEPHYR_PREFIX="$PREFIX" BUILD_DIR="$Q6Z_WORK/check" bash "$HERE/check-native-sim.sh"
+    QT_ZEPHYR_PREFIX="$prefix" BUILD_DIR="$Q6Z_WORK/check" bash "$HERE/check-native-sim.sh"
 }
 
 step_autotests() {
     host_qt
-    [ -e "$PREFIX/lib/libQt6Test.a" ] || die "autotests: no QtTest in $PREFIX: run the stage1 step first"
+    local prefix
+    prefix="$(native_sim_prefix)" || exit 1
+    [ -e "$prefix/lib/libQt6Test.a" ] || die "autotests: no QtTest in $prefix"
     rm -rf "$Q6Z_WORK/autotests"
-    QT_ZEPHYR_PREFIX="$PREFIX" BUILD_DIR="$Q6Z_WORK/autotests" bash "$HERE/check-autotests.sh"
+    QT_ZEPHYR_PREFIX="$prefix" BUILD_DIR="$Q6Z_WORK/autotests" bash "$HERE/check-autotests.sh"
 }
 
 # The toolchain with C11 threads, kept like the host Qt: under the host root,
@@ -379,11 +565,7 @@ step_autotests() {
 threads_toolchain() {
     local root key dir
     key=$(cd "$LAYER/tools/toolchain-threads" && find . -type f | sort | xargs sha1sum | sha1sum | cut -c1-12)
-    root="${QT_HOST_ROOT:-}"
-    if [ -z "$root" ]; then
-        root=/opt/qt-host
-        [ -w "$root" ] || root="$Q6Z_WORK/qt-host"
-    fi
+    root="$(kept_root "${QT_HOST_ROOT:-}" qt-host)"
     dir="$root/zephyr-sdk-c11-threads-$key"
     if [ ! -e "$dir/.done" ]; then
         mkdir -p "$root" || die "threads: cannot make $root"
@@ -391,7 +573,25 @@ threads_toolchain() {
         rm -rf "$dir.build"
         touch "$dir/.done"
     fi
+    touch "$dir/.used"
     echo "$dir"
+}
+
+# Build a Stage 1 into its kept directory (stage1_dir) unless it is there.
+# The build script runs with PREFIX and BUILD_DIR set; its build tree is
+# removed once it has installed.
+build_kept_stage1() { # <dir> <GiB it needs> <log> <directory to keep> <command...>
+    local dir="$1" need="$2" log="$3" keep="$4" tree="$Q6Z_WORK/stage1-build"
+    shift 4
+    if [ ! -e "$dir/.done" ]; then
+        # Not continued: these scripts build and install in one go.
+        rm -rf "$dir" "$tree"
+        make_room "$need" "$QT_HOST_PATH" "$keep"
+        PREFIX="$dir" BUILD_DIR="$tree" logged "$log" "$@"
+        rm -rf "$tree"
+        touch "$dir/.done"
+    fi
+    touch "$dir/.used"
 }
 
 step_threads() {
@@ -401,51 +601,53 @@ step_threads() {
         return 0
     fi
     host_qt
-    local sdk tp="$Q6Z_WORK/threads-prefix" tb="$Q6Z_WORK/threads-build"
+    local sdk tp settings="WITH_THREADS=1 WITH_NETWORK=1 WITH_GL=0"
     : "${ZEPHYR_SDK_INSTALL_DIR:?set ZEPHYR_SDK_INSTALL_DIR to the Zephyr SDK 1.0.1}"
-    # The gate's Stage 1 build tree is not needed once it is installed
-    # (native-sim reads $PREFIX), and with Qt Quick 3D it is about 35 GB,
-    # as the AArch64 one is: both did not fit on an 80 GB machine
-    # (2026-12-17). A later gate step builds it again.
+    # A build tree of the gate's Stage 1 left by a run that stopped: with Qt
+    # Quick 3D it is about 35 GB, as the AArch64 one is, and both did not fit
+    # on an 80 GB machine (2026-12-17).
     rm -rf "$BUILD_DIR"
     sdk="$(threads_toolchain)" || exit 1
     say "threads: toolchain $sdk"
-    rm -rf "$tp" "$tb"
     # The stock network modules come with QtNetwork, as in the gate's
     # Stage 1 (stage1_modules); check-qemu-network.sh runs their self-tests
     # with Zephyr's network stack and Qt's threads.
     local modules="qtbase;qtdeclarative;qtsvg;qtwebsockets;qthttpserver;qtmqtt"
     if has_coap; then modules="$modules;qtcoap"; fi
-    ZEPHYR_SDK_INSTALL_DIR="$sdk" PREFIX="$tp" BUILD_DIR="$tb" WITH_THREADS=1 WITH_NETWORK=1 \
-        QT_SUBMODULES="$modules" \
-        logged "$Q6Z_WORK/threads-stage1.log" bash "$LAYER/build-qt-zephyr-rpi4.sh"
-    rm -rf "$tb"
-    say "threads: Stage 1 for AArch64 ok ($(find "$tp/lib" -maxdepth 1 -name '*.a' | wc -l) static libraries)"
+    settings="$settings QT_SUBMODULES=$modules"
+    tp="$(stage1_dir aarch64-threads "$settings" "$(sdk_toolchain "$sdk")" \
+        build-qt-zephyr-rpi4.sh stage1-net-shim tools/rpi4-pins.sh)" || exit 1
+    # shellcheck disable=SC2086
+    build_kept_stage1 "$tp" "$THREADS_GIB" "$Q6Z_WORK/threads-stage1.log" "$sdk" \
+        env $settings ZEPHYR_SDK_INSTALL_DIR="$sdk" bash "$LAYER/build-qt-zephyr-rpi4.sh"
+    say "threads: Stage 1 for AArch64 ok ($(find "$tp/lib" -maxdepth 1 -name '*.a' | wc -l) static libraries in $tp/lib)"
     rm -rf "$Q6Z_WORK/qemu" "$Q6Z_WORK/qemu-network"
     QT_ZEPHYR_PREFIX="$tp" ZEPHYR_SDK_INSTALL_DIR="$sdk" BUILD_DIR="$Q6Z_WORK/qemu" RUNS="${THREAD_RUNS:-10}" \
         bash "$HERE/check-qemu-threads.sh" || die "threads: QEMU (logs: $Q6Z_WORK/qemu)"
     QT_ZEPHYR_PREFIX="$tp" ZEPHYR_SDK_INSTALL_DIR="$sdk" BUILD_DIR="$Q6Z_WORK/qemu-network" RUNS="${NETWORK_RUNS:-3}" \
         bash "$HERE/check-qemu-network.sh" || die "threads: QEMU network (logs: $Q6Z_WORK/qemu-network)"
-    rm -rf "$tp" "$Q6Z_WORK/qemu" "$Q6Z_WORK/qemu-network"
+    rm -rf "$Q6Z_WORK/qemu" "$Q6Z_WORK/qemu-network"
 }
 
 step_rt1170_link() {
     # Before Stage 1, which takes most of an hour.
     PREREQUISITES_ONLY=1 bash "$HERE/check-rt1170-link.sh" || die "rt1170-link: Zephyr modules or Qt galleries missing"
     host_qt
-    local rp="$Q6Z_WORK/rt1170-prefix" rb="$Q6Z_WORK/rt1170-build"
+    local rp settings="WITH_NETWORK=${WITH_NETWORK:-0}"
     : "${ZEPHYR_SDK_INSTALL_DIR:?set ZEPHYR_SDK_INSTALL_DIR to the Zephyr SDK 1.0.1}"
     # As in the threads step: the gate's Stage 1 tree (about 35 GB) and the
     # RT1170 one (about 28 GB) do not fit on an 80 GB machine together
     # (2026-12-27).
-    rm -rf "$BUILD_DIR" "$rp" "$rb"
-    PREFIX="$rp" BUILD_DIR="$rb" logged "$Q6Z_WORK/rt1170-stage1.log" bash "$LAYER/build-qt-zephyr-rt1170.sh"
-    rm -rf "$rb"
-    say "rt1170-link: Stage 1 for the RT1170 ok ($(find "$rp/lib" -maxdepth 1 -name '*.a' | wc -l) static libraries)"
+    rm -rf "$BUILD_DIR"
+    rp="$(stage1_dir rt1170 "$settings" "$(sdk_toolchain "$ZEPHYR_SDK_INSTALL_DIR")" \
+        build-qt-zephyr-rt1170.sh stage1-net-shim)" || exit 1
+    # shellcheck disable=SC2086
+    build_kept_stage1 "$rp" "$RT1170_GIB" "$Q6Z_WORK/rt1170-stage1.log" "" \
+        env $settings bash "$LAYER/build-qt-zephyr-rt1170.sh"
+    say "rt1170-link: Stage 1 for the RT1170 ok ($(find "$rp/lib" -maxdepth 1 -name '*.a' | wc -l) static libraries in $rp/lib)"
     rm -rf "$Q6Z_WORK/rt1170"
     QT_ZEPHYR_PREFIX="$rp" BUILD_DIR="$Q6Z_WORK/rt1170" bash "$HERE/check-rt1170-link.sh" \
         || die "rt1170-link: (logs: $Q6Z_WORK/rt1170)"
-    rm -rf "$rp"
 }
 
 case "${1:-all}" in
