@@ -137,8 +137,16 @@ check_test() { # <target> <directory> <core|gui>
         echo "check-autotests: $target: the run ended early (exit $rc); each function on its own"
         local fn frc n_pass=0 n_fail=0 n_skip=0 n_crash=0
         failed=""
-        for fn in $(grep -a '^[A-Za-z_][A-Za-z0-9_]*()$' <(run_exe_args "$bdir" -functions) \
-                    | sed 's/()$//' | grep -v '^initTestCase$\|^cleanupTestCase$'); do
+        local fns
+        fns="$(run_exe_args "$bdir" -functions | grep -a '^[A-Za-z_][A-Za-z0-9_]*()$' \
+               | sed 's/()$//' | grep -v '^initTestCase$\|^cleanupTestCase$')"
+        # No list, no check: without this a test that cannot even list its
+        # functions ran nothing, failed nothing, and passed.
+        if [ -z "$fns" ]; then
+            echo "check-autotests: $target: FAIL, -functions listed no test function"
+            return 1
+        fi
+        for fn in $fns; do
             run_exe "$bdir" "$bdir/run-$fn.log" "$fn"
             frc=$?
             if [ $frc -ge 128 ] || ! grep -aq '^Totals:' "$bdir/run-$fn.log"; then
