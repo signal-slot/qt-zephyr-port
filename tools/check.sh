@@ -29,6 +29,12 @@
 #               machine of 8 cores and 11 GiB (5 jobs; dev and 6.12,
 #               2026-12-14), with what HOST_CONFIGURE leaves out; it took 70
 #               with everything.
+#   host-path   print the directory of the host Qt that the host step built
+#               for these sources, and nothing else, so a script outside
+#               the gate can take it: QT_HOST_PATH=$(tools/check.sh
+#               host-path) for build-qt-zephyr-rt1170.sh or a module's
+#               qt-cmake. Reads only; fails, saying to run the host step,
+#               when that host Qt is not there yet. It ignores QT_HOST_PATH.
 #   configure   Stage 1 configure (build-qt-zephyr-native-sim.sh)
 #   build       build for at most BUILD_SLICE_SECS, then stop without an
 #               error. Run it as often as the machine needs (3 times on 8
@@ -222,6 +228,13 @@ host_qt_dir() {
         [ -w "$root" ] || root="$Q6Z_WORK/qt-host"
     fi
     echo "$root/$ver-$key"
+}
+
+step_host_path() {
+    local dir
+    dir="$(host_qt_dir)" || exit 1
+    [ -e "$dir/.done" ] || die "host-path: no host Qt for these sources yet ($dir): run the host step"
+    echo "$dir"
 }
 
 host_qt() {
@@ -438,6 +451,7 @@ step_rt1170_link() {
 case "${1:-all}" in
     sources)    step_sources ;;
     host)       step_host ;;
+    host-path)  step_host_path ;;
     configure)  step_configure ;;
     build)      step_build ;;
     stage1)     step_stage1 ;;
@@ -446,5 +460,5 @@ case "${1:-all}" in
     autotests)  step_autotests ;;
     rt1170-link) step_rt1170_link ;;
     all)        step_sources && step_host_all && step_configure && step_stage1 && step_native_sim ;;
-    *)          echo "usage: check.sh [sources|host|configure|build|stage1|native-sim|threads|autotests|rt1170-link]" >&2; exit 2 ;;
+    *)          echo "usage: check.sh [sources|host|host-path|configure|build|stage1|native-sim|threads|autotests|rt1170-link]" >&2; exit 2 ;;
 esac
