@@ -172,7 +172,9 @@ config HEAP_MEM_POOL_ADD_SIZE_QT_THREAD
 # variables (default 5 each). The first contended QReadWriteLock makes 16
 # private objects at once, each with two std::condition_variable and a
 # std::mutex, and Qt never frees them: 32 condition variables and 16 mutexes.
-# Every QThread adds one of each (its QWaitCondition). Zephyr defines the
+# QWaitCondition does not use them (qwaitcondition_zephyr.cpp, on k_mutex
+# and k_condvar); std::mutex and std::condition_variable in application code
+# do. Zephyr defines the
 # pools after this file is read, so these defaults come before its own; the
 # module's CMakeLists.txt refuses fewer than 64.
 configdefault MAX_PTHREAD_MUTEX_COUNT
