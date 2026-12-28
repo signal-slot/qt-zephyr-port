@@ -2,8 +2,14 @@
 # check-qemu-network.sh: QtNetwork on Zephyr, without hardware.
 #
 # Builds examples/network-min for QEMU (with check-qemu-network.conf:
-# QtNetwork, Zephyr's loopback interface) and runs it RUNS times. A run
-# passes when the test prints PASS. Exits 0 only when every run passes.
+# QtNetwork, Zephyr's loopback interface) and runs it RUNS times. So it does
+# with each stock network module's self-test whose module the Stage 1 install
+# has: websocket-min (QtWebSockets), httpserver-min (QtHttpServer), mqtt-min
+# (QtMqtt) and coap-min (QtCoap), the same examples check-native-sim.sh runs.
+# On native_sim they use the host's sockets; here every byte goes through
+# Zephyr's network stack, and with threads (a53) QCoapClient runs its
+# worker QThread. A run passes when the test prints PASS. Exits 0 only when
+# every run of every example passes.
 #
 # QEMU_TARGET picks the CPU:
 #   a53 (default)  two Cortex-A53 cores (qemu_cortex_a53/qemu_cortex_a53/smp),
@@ -32,8 +38,11 @@
 #                           /opt/zephyr-modules/cmsis_6, as for rt1170-link)
 #   EXTRA_CONF              more Kconfig fragments, ';'-separated, added last
 #                           (for example to measure the stacks)
-#   BUILD_DIR               build directory (default: a new temporary directory)
-#   RUNS                    number of runs (default 3)
+#   BUILD_DIR               build directory, one subdirectory per example
+#                           (default: a new temporary directory)
+#   EXAMPLES                the examples to run (default: network-min and the
+#                           module self-tests above that the install has)
+#   RUNS                    number of runs of each example (default 3)
 #   RUN_SECS                time one run may take (default 240; a run that
 #                           passes takes 1 to 3 s under TCG, one whose checks
 #                           all time out about 100 s)
@@ -56,12 +65,18 @@ mkdir -p "$BUILD_DIR" || exit 2
 
 modules="$LAYER"
 must=""
+# The module self-tests and the library each needs in the install.
+EXAMPLES_DEFAULT="network-min"
+for pair in websocket-min:WebSockets httpserver-min:HttpServer mqtt-min:Mqtt coap-min:Coap; do
+    [ -f "$QT_ZEPHYR_PREFIX/lib/libQt6${pair#*:}.a" ] && EXAMPLES_DEFAULT="$EXAMPLES_DEFAULT ${pair%%:*}"
+done
+EXAMPLES="${EXAMPLES:-$EXAMPLES_DEFAULT}"
 case "${QEMU_TARGET:-a53}" in
     a53) board=qemu_cortex_a53/qemu_cortex_a53/smp; qemu=qemu-system-aarch64
          conf="$HERE/check-qemu-network.conf"; board_args=()
          # This Qt has threads, so QNetworkAccessManager's HTTP is there and
          # network-min must not skip it.
-         must="HTTP GET with QNetworkAccessManager: yes" ;;
+         must="network-min:HTTP GET with QNetworkAccessManager: yes" ;;
     m7)  board=qz_mps2_an500_fpu; qemu=qemu-system-arm
          conf="$HERE/check-qemu-network.conf;$HERE/check-qemu-network-m7.conf"
          cmsis="${CMSIS_6_MODULE:-/opt/zephyr-modules/cmsis_6}"
@@ -77,43 +92,54 @@ for tool in cmake ninja "$qemu"; do
     command -v "$tool" > /dev/null || { echo "check-qemu-network: '$tool' not found" >&2; exit 2; }
 done
 
-echo "check-qemu-network: building for $board in $BUILD_DIR"
-# -DZEPHYR_MODULES, not ZEPHYR_EXTRA_MODULES: Zephyr reads the latter only
-# inside a west workspace.
-if ! { cmake -GNinja -S "$LAYER/qt-app" -B "$BUILD_DIR" \
-           -DBOARD="$board" "${board_args[@]}" \
-           -DZEPHYR_MODULES="$modules" -DQT_APP_DIR="$LAYER/examples/network-min" \
-           -DQT_HOST_PATH="$QT_HOST_PATH" -DEXTRA_CONF_FILE="$conf" \
-       && ninja -C "$BUILD_DIR"; } > "$BUILD_DIR/build.log" 2>&1; then
-    grep -n "CMake Error\|FAILED\|error:\|undefined reference" "$BUILD_DIR/build.log" | head -20 >&2
-    echo "check-qemu-network: FAIL (build), log: $BUILD_DIR/build.log"
-    exit 1
-fi
-
-# QEMU does not exit when the application returns: each run ends when PASS or
-# FAIL is printed, or after RUN_SECS.
-pass=0
-for i in $(seq 1 "$RUNS"); do
-    log="$BUILD_DIR/run-$i.log"
-    : > "$log"
-    timeout "$RUN_SECS" ninja -C "$BUILD_DIR" run > "$log" 2>&1 &
-    run_pid=$!
-    while kill -0 $run_pid 2> /dev/null; do
-        # The serial console ends its lines with CR LF.
-        tr -d '\r' < "$log" | grep -aq '^PASS$\|^FAIL$' && break
-        sleep 1
-    done
-    pkill -P $run_pid 2> /dev/null; kill $run_pid 2> /dev/null; wait $run_pid 2> /dev/null
-    pkill -f "$qemu.*$BUILD_DIR/zephyr/zephyr.elf" 2> /dev/null
-    if tr -d '\r' < "$log" | grep -aq '^PASS$' \
-            && { [ -z "$must" ] || tr -d '\r' < "$log" | grep -aq "^$must"; }; then
-        pass=$((pass + 1))
-        echo "  run $i: PASS ($(grep -ao 'finished after [0-9]* ms' "$log"))"
-    else
-        echo "  run $i: FAIL, log: $log"
-        grep -a 'FAIL\|TIMEOUT\|failure\|FATAL\|ASSERT\|: no\|: skipped' "$log" | head -8 | sed 's/^/    /'
+# check_example <name>: build it, run it RUNS times; 0 when every run passed.
+check_example() {
+    local name=$1 dir="$BUILD_DIR/$1" need="" pass=0 i log run_pid t
+    case "$must" in "$name:"*) need="${must#*:}" ;; esac
+    mkdir -p "$dir" || return 1
+    echo "check-qemu-network: $name: building for $board in $dir"
+    # -DZEPHYR_MODULES, not ZEPHYR_EXTRA_MODULES: Zephyr reads the latter only
+    # inside a west workspace.
+    if ! { cmake -GNinja -S "$LAYER/qt-app" -B "$dir" \
+               -DBOARD="$board" "${board_args[@]}" \
+               -DZEPHYR_MODULES="$modules" -DQT_APP_DIR="$LAYER/examples/$name" \
+               -DQT_HOST_PATH="$QT_HOST_PATH" -DEXTRA_CONF_FILE="$conf" \
+           && ninja -C "$dir"; } > "$dir/build.log" 2>&1; then
+        grep -n "CMake Error\|FAILED\|error:\|undefined reference" "$dir/build.log" | head -20 >&2
+        echo "check-qemu-network: $name: FAIL (build), log: $dir/build.log"
+        return 1
     fi
-done
-if [ $pass -eq "$RUNS" ]; then echo "check-qemu-network: PASS ($pass of $RUNS runs)"; exit 0; fi
-echo "check-qemu-network: FAIL ($pass of $RUNS runs passed)"
+    # QEMU does not exit when the application returns: each run ends when
+    # PASS or FAIL is printed, or after RUN_SECS.
+    for i in $(seq 1 "$RUNS"); do
+        log="$dir/run-$i.log"
+        : > "$log"
+        timeout "$RUN_SECS" ninja -C "$dir" run > "$log" 2>&1 &
+        run_pid=$!
+        while kill -0 $run_pid 2> /dev/null; do
+            # The serial console ends its lines with CR LF.
+            tr -d '\r' < "$log" | grep -aq '^PASS$\|^FAIL$' && break
+            sleep 1
+        done
+        pkill -P $run_pid 2> /dev/null; kill $run_pid 2> /dev/null; wait $run_pid 2> /dev/null
+        pkill -f "$qemu.*$dir/zephyr/zephyr.elf" 2> /dev/null
+        if tr -d '\r' < "$log" | grep -aq '^PASS$' \
+                && { [ -z "$need" ] || tr -d '\r' < "$log" | grep -aq "^$need"; }; then
+            pass=$((pass + 1))
+            t="$(grep -ao 'finished after [0-9]* ms' "$log")"
+            echo "  run $i: PASS${t:+ ($t)}"
+        else
+            echo "  run $i: FAIL, log: $log"
+            grep -a 'FAIL\|TIMEOUT\|failure\|FATAL\|ASSERT\|: no\|: skipped' "$log" | head -8 | sed 's/^/    /'
+        fi
+    done
+    if [ $pass -eq "$RUNS" ]; then echo "check-qemu-network: $name: PASS ($pass of $RUNS runs)"; return 0; fi
+    echo "check-qemu-network: $name: FAIL ($pass of $RUNS runs passed)"
+    return 1
+}
+
+status=0
+for name in $EXAMPLES; do check_example "$name" || status=1; done
+if [ $status -eq 0 ]; then echo "check-qemu-network: PASS ($EXAMPLES)"; exit 0; fi
+echo "check-qemu-network: FAIL"
 exit 1

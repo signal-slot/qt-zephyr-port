@@ -41,9 +41,12 @@
 #               WITH_THREADS=1 WITH_NETWORK=1), examples/qthread-min on QEMU,
 #               THREAD_RUNS times (check-qemu-threads.sh), and
 #               examples/network-min on QEMU, NETWORK_RUNS times, over
-#               Zephyr's loopback interface (check-qemu-network.sh): native_sim
+#               Zephyr's loopback interface (check-qemu-network.sh), and so
+#               the self-tests of the stock network modules this Stage 1
+#               builds too (QtWebSockets, QtHttpServer, QtMqtt, and QtCoap
+#               when it is the fork's, as for native-sim): native_sim
 #               does not check QtNetwork, since there Qt calls glibc's sockets,
-#               not Zephyr's. About 35 minutes, in one command:
+#               not Zephyr's. About 50 minutes, in one command:
 #               too long for a command of an agent. native_sim builds Qt
 #               without threads and links against glibc, so a change that
 #               breaks QThread, or uses a function Zephyr's POSIX layer does
@@ -395,7 +398,13 @@ step_threads() {
     sdk="$(threads_toolchain)" || exit 1
     say "threads: toolchain $sdk"
     rm -rf "$tp" "$tb"
+    # The stock network modules come with QtNetwork, as in the gate's
+    # Stage 1 (stage1_modules); check-qemu-network.sh runs their self-tests
+    # with Zephyr's network stack and Qt's threads.
+    local modules="qtbase;qtdeclarative;qtsvg;qtwebsockets;qthttpserver;qtmqtt"
+    if has_coap; then modules="$modules;qtcoap"; fi
     ZEPHYR_SDK_INSTALL_DIR="$sdk" PREFIX="$tp" BUILD_DIR="$tb" WITH_THREADS=1 WITH_NETWORK=1 \
+        QT_SUBMODULES="$modules" \
         logged "$Q6Z_WORK/threads-stage1.log" bash "$LAYER/build-qt-zephyr-rpi4.sh"
     rm -rf "$tb"
     say "threads: Stage 1 for AArch64 ok ($(find "$tp/lib" -maxdepth 1 -name '*.a' | wc -l) static libraries)"
