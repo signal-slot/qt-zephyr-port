@@ -92,7 +92,8 @@ for name in $EXAMPLES; do
         pkill -f "qemu-system-aarch64.*$bdir/zephyr/zephyr.elf" 2> /dev/null
         if tr -d '\r' < "$log" | grep -aq '^PASS$'; then
             pass=$((pass + 1))
-            echo "  run $i: PASS ($(grep -ao 'finished after [0-9]* ms' "$log"))"
+            t="$(grep -ao 'finished after [0-9]* ms' "$log")"
+            echo "  run $i: PASS${t:+ ($t)}"
         else
             echo "  run $i: FAIL, log: $log"
             grep -a 'FAIL\|TIMEOUT\|failure\|FATAL\|ASSERT\|: no$' "$log" | head -5 | sed 's/^/    /'
