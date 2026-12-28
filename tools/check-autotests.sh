@@ -71,9 +71,21 @@ GUI="-DCONFIG_QT_QML=n -DCONFIG_QT_QUICK_CONTROLS=n -DCONFIG_QT_SVG=n"
 # QtTest, which Stage 1 builds only sometimes (Network: with WITH_NETWORK=1);
 # "fail <function> <reason>" and "crash <function> <reason>" lines after it
 # are its expected failures.
-tests() { awk '$1 == "test" { print $2, $3, $4, ($5 == "" ? "-" : $5) }' "$LIST"; }
+#
+# A keyword can carry a Qt version: "test@6.9" and "crash@6.9" count only
+# for Qt 6.9 and later. The sources of 6.8 differ from those of 6.9: a test
+# of 6.8 can need what 6.8 has not (QSemaphore without threads), and can
+# pass where the test of 6.9 crashes.
+qt_version() { sed -n 's/^ *set(QT_REPO_MODULE_VERSION "\([0-9]*\.[0-9]*\)\..*")$/\1/p' "$QT_SOURCE_DIR/qtbase/.cmake.conf" 2> /dev/null; }
+list() {
+    awk -v v="$(qt_version)" '
+        function newer(a, b,   x, y) { split(a, x, "."); split(b, y, "."); return x[1] > y[1] || (x[1] == y[1] && x[2] >= y[2]) }
+        { if (match($1, /@[0-9.]+$/)) { if (v != "" && !newer(v, substr($1, RSTART + 1))) next; $1 = substr($1, 1, RSTART - 1) } print }
+    ' "$LIST"
+}
+tests() { list | awk '$1 == "test" { print $2, $3, $4, ($5 == "" ? "-" : $5) }'; }
 expected_failures() { # <target>
-    awk -v t="$1" '$1 == "test" { cur = $2 } ($1 == "fail" || $1 == "crash") && cur == t { print $2 }' "$LIST" | sort -u
+    list | awk -v t="$1" '$1 == "test" { cur = $2 } ($1 == "fail" || $1 == "crash") && cur == t { print $2 }' | sort -u
 }
 
 xvfb_pid=""
