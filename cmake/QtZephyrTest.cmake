@@ -79,6 +79,19 @@ function(_qt_zephyr_test_find_modules)
             list(APPEND _modules "${CMAKE_MATCH_1}")
         endif()
     endforeach()
+    # Before Qt 6.9 a private module (CorePrivate) is a target of its public
+    # module's package: there is no Qt6CorePrivate to find, and asking for it
+    # fails. Name the public module then.
+    set(_found_modules "")
+    foreach(_module IN LISTS _modules)
+        if(_module MATCHES "^(.+)Private$"
+           AND NOT EXISTS "$ENV{QT_ZEPHYR_PREFIX}/lib/cmake/Qt6${_module}")
+            list(APPEND _found_modules "${CMAKE_MATCH_1}")
+        else()
+            list(APPEND _found_modules "${_module}")
+        endif()
+    endforeach()
+    set(_modules ${_found_modules})
     if(_modules)
         list(REMOVE_DUPLICATES _modules)
         # Global: the test's library is linked into `app`, in another

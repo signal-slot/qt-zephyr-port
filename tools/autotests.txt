@@ -12,6 +12,8 @@
 # native_sim's Qt is built without threads (FEATURE_thread=OFF), like a board
 # without CONFIG_QT_THREAD. So these are not here:
 # - tst_qtimer: its CMakeLists.txt declares no test without QT_FEATURE_thread.
+# - tst_qlist and tst_qhash on Qt 6.8 (test@6.9 below): they use QSemaphore,
+#   which 6.8 has only with threads (qsemaphore.h: QT_REQUIRE_CONFIG(thread)).
 # - tst_qobject: includes private/qlatch_p.h. The port builds QLatch (and
 #   qatomicwait.cpp under it) only with threads, because the fallback of
 #   qatomicwait needs std::mutex, which the Cortex-M SDK's libstdc++ lacks.
@@ -19,8 +21,8 @@
 
 test tst_qstring corelib/text/qstring core
 test tst_qbytearray corelib/text/qbytearray core
-test tst_qlist corelib/tools/qlist core
-test tst_qhash corelib/tools/qhash core
+test@6.9 tst_qlist corelib/tools/qlist core
+test@6.9 tst_qhash corelib/tools/qhash core
 test tst_qvariant corelib/kernel/qvariant gui
 
 test tst_qmetaobject corelib/kernel/qmetaobject core
@@ -49,7 +51,7 @@ test tst_qlocale corelib/text/qlocale core
 test tst_json corelib/serialization/json core
 # QThread::create() returns nullptr in a Qt without threads (qthread.cpp,
 # upstream), and the test calls start() on it.
-crash nesting needs threads
+crash@6.9 nesting needs threads
 
 test tst_qcborvalue corelib/serialization/qcborvalue core
 test tst_qregularexpression corelib/text/qregularexpression core
