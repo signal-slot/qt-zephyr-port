@@ -36,7 +36,19 @@ struct sockaddr_un { sa_family_t sun_family; char sun_path[ZNS_SOCKADDR_SIZE - s
 
 struct iovec { void *iov_base; size_t iov_len; };
 struct msghdr { void *msg_name; socklen_t msg_namelen; struct iovec *msg_iov; size_t msg_iovlen; void *msg_control; size_t msg_controllen; int msg_flags; };
-struct cmsghdr { socklen_t cmsg_len; int cmsg_level; int cmsg_type; max_align_t cmsg_data[]; };
+/* Zephyr's z_max_align_t (zephyr/types.h), which its struct net_cmsghdr
+ * and NET_ALIGN_D use: max_align_t exists only from C11 on, and some C
+ * code is C99 (open62541 in Qt OPC UA). */
+typedef union {
+    long long thelonglong;
+    long double thelongdouble;
+    uintmax_t theuintmax_t;
+    size_t thesize_t;
+    uintptr_t theuintptr_t;
+    void *thepvoid;
+    void (*thepfunc)(void);
+} zns_max_align_t;
+struct cmsghdr { socklen_t cmsg_len; int cmsg_level; int cmsg_type; zns_max_align_t cmsg_data[]; };
 struct linger { int l_onoff; int l_linger; };
 struct ip_mreq { struct in_addr imr_multiaddr; struct in_addr imr_interface; };
 struct ip_mreqn { struct in_addr imr_multiaddr; struct in_addr imr_address; int imr_ifindex; };
@@ -88,7 +100,7 @@ const char *inet_ntop(int family, const void *src, char *dst, size_t size);
 // ancillary data (copied from Zephyr's NET_CMSG_* with ROUND_UP spelled out)
 #define ZNS_ROUND_UP(x, a) ((((x) + ((a) - 1)) / (a)) * (a))
 #define ZNS_ALIGN_H(x) ZNS_ROUND_UP(x, __alignof__(struct cmsghdr))
-#define ZNS_ALIGN_D(x) ZNS_ROUND_UP(x, __alignof__(max_align_t))
+#define ZNS_ALIGN_D(x) ZNS_ROUND_UP(x, __alignof__(zns_max_align_t))
 #define CMSG_FIRSTHDR(m) ((m)->msg_controllen >= sizeof(struct cmsghdr) ? (struct cmsghdr *)((m)->msg_control) : NULL)
 #define CMSG_NXTHDR(m, c) (((c) == NULL) ? CMSG_FIRSTHDR(m) : \
     (((c)->cmsg_len < sizeof(struct cmsghdr) || \
