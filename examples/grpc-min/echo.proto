@@ -1,0 +1,16 @@
+syntax = "proto3";
+
+package zephyr.min;
+
+message Request {
+    string text = 1;
+}
+
+message Response {
+    string text = 1;
+    int32 length = 2;
+}
+
+service Echo {
+    rpc Say (Request) returns (Response);
+}
