@@ -584,6 +584,35 @@ if(CONFIG_QT_CANBUS)
     )
 endif()
 
+if(CONFIG_QT_BLUETOOTH)
+    # Qt Bluetooth's Zephyr backend needs Zephyr's headers, whose structures
+    # depend on this firmware's Kconfig, so it is compiled here; Stage 1
+    # builds the rest of QtBluetooth.
+    set(_qz_bluetooth_dir "${QT_SOURCE_DIR}/qtconnectivity/src/bluetooth")
+    if(NOT EXISTS "${_qz_bluetooth_dir}/qlowenergycontroller_zephyr.cpp")
+        message(FATAL_ERROR "qt-zephyr-port: CONFIG_QT_BLUETOOTH=y needs the Zephyr "
+            "backend of qtconnectivity-for-zephyr, which ${QT_SOURCE_DIR}/qtconnectivity "
+            "does not have (${_qz_bluetooth_dir}/qlowenergycontroller_zephyr.cpp).")
+    endif()
+    if(NOT EXISTS "${QT_ZEPHYR_PREFIX}/lib/libQt6Bluetooth.a")
+        message(FATAL_ERROR "qt-zephyr-port: CONFIG_QT_BLUETOOTH=y needs QtBluetooth in "
+            "${QT_ZEPHYR_PREFIX}; build Stage 1 with qtconnectivity in QT_SUBMODULES.")
+    endif()
+    _qza_module_private_dir(QtBluetooth _qza_bluetooth_private)
+    target_include_directories(app PRIVATE
+        "${QT_ZEPHYR_PREFIX}/include/QtBluetooth"
+        "${_qza_bluetooth_private}"
+        "${_qza_bluetooth_private}/QtBluetooth"
+    )
+    target_sources(app PRIVATE
+        "${_qz_bluetooth_dir}/zephyr/qzephyrbluetooth.cpp"
+        "${_qz_bluetooth_dir}/qbluetoothdevicediscoveryagent_zephyr.cpp"
+        "${_qz_bluetooth_dir}/qbluetoothlocaldevice_zephyr.cpp"
+        "${_qz_bluetooth_dir}/qlowenergycontroller_zephyr.cpp"
+    )
+    target_link_libraries(app PRIVATE "${QT_ZEPHYR_PREFIX}/lib/libQt6Bluetooth.a")
+endif()
+
 if(CONFIG_QT_SERIALPORT)
     # QSerialPort's Zephyr backend needs Zephyr's headers, so it is compiled
     # here; Stage 1 builds the rest of QtSerialPort.

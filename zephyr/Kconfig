@@ -244,6 +244,28 @@ config QT_CANBUS_RX_QUEUE_LEN
 	  the device reports a ReadError. An entry takes 88 bytes with CAN FD
 	  (CONFIG_CAN_FD_MODE), 32 without.
 
+config QT_BLUETOOTH
+	bool "Qt Bluetooth: the Bluetooth Low Energy central role on Zephyr's host"
+	default n
+	select BT
+	select BT_CENTRAL
+	select BT_OBSERVER
+	select BT_GATT_CLIENT
+	help
+	  Link libQt6Bluetooth.a and compile the Zephyr backend of
+	  qtconnectivity-for-zephyr (src/bluetooth/*_zephyr.cpp and
+	  src/bluetooth/zephyr/) into the firmware: device discovery as an
+	  active LE scan (QBluetoothDeviceDiscoveryAgent), the central role
+	  and the GATT client (QLowEnergyController, QLowEnergyService:
+	  service and characteristic discovery, reads, writes, notifications
+	  and indications), and QBluetoothLocalDevice for the identity address
+	  and the name (CONFIG_BT_DEVICE_NAME). Classic Bluetooth, the
+	  peripheral role, pairing and privacy are not supported yet. Zephyr's
+	  Bluetooth threads hand their events to the Qt event loop, which
+	  handles them. A host that talks to its controller over HCI needs a
+	  PSA Crypto provider (BT_HOST_CRYPTO), the Zephyr modules mbedtls and
+	  tf-psa-crypto.
+
 config QT_SERIALPORT
 	bool "Qt Serial Port: QSerialPort on Zephyr's UART API"
 	default n
