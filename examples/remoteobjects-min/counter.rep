@@ -1,0 +1,6 @@
+class Counter
+{
+    PROP(QString name = "start")
+    PROP(int count = 0)
+    SLOT(void increment(int amount))
+}

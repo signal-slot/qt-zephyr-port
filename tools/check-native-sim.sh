@@ -34,7 +34,16 @@
 # - examples/coap-min: QtCoap's QCoapClient against a small CoAP server of
 #   the example over the loopback address, checked when the Stage 1
 #   install has QtCoap (libQt6Coap.a; check.sh builds it with QtNetwork
-#   when the qtcoap of QT_SOURCE_DIR is qtcoap-for-zephyr's).
+#   when the qtcoap of QT_SOURCE_DIR is qtcoap-for-zephyr's);
+# - examples/protobuf-min: QtProtobuf's messages against the bytes of the
+#   protobuf wire format, checked when the Stage 1 install has QtProtobuf
+#   (libQt6Protobuf.a; check.sh builds qtgrpc, which has it);
+# - examples/webchannel-min: QtWebChannel's JSON protocol against a transport
+#   of the example, checked when the Stage 1 install has QtWebChannel;
+# - examples/remoteobjects-min: a host and a node of QtRemoteObjects over TCP
+#   on the loopback address, checked when the Stage 1 install has
+#   QtRemoteObjects (libQt6RemoteObjects.a; check.sh builds it when the
+#   qtremoteobjects of QT_SOURCE_DIR is qtremoteobjects-for-zephyr's);
 # - examples/ble-min: Qt Bluetooth's central role against the example's
 #   peer.py, a GATT server in Bumble whose simulated controller Zephyr's
 #   HCI driver reaches over TCP, checked when the qtconnectivity of
@@ -99,6 +108,9 @@ EXAMPLES="quick-min widgets-min clock-min"
 [ -f "$QT_ZEPHYR_PREFIX/lib/libQt6Sql.a" ] && EXAMPLES="$EXAMPLES sql-min"
 [ -f "$QT_ZEPHYR_PREFIX/lib/libQt6Network.a" ] && EXAMPLES="$EXAMPLES websocket-min httpserver-min mqtt-min"
 [ -f "$QT_ZEPHYR_PREFIX/lib/libQt6Coap.a" ] && EXAMPLES="$EXAMPLES coap-min"
+[ -f "$QT_ZEPHYR_PREFIX/lib/libQt6Protobuf.a" ] && EXAMPLES="$EXAMPLES protobuf-min"
+[ -f "$QT_ZEPHYR_PREFIX/lib/libQt6WebChannel.a" ] && EXAMPLES="$EXAMPLES webchannel-min"
+[ -f "$QT_ZEPHYR_PREFIX/lib/libQt6RemoteObjects.a" ] && EXAMPLES="$EXAMPLES remoteobjects-min"
 [ -f "$QT_SOURCE_DIR/qtconnectivity/src/bluetooth/qlowenergycontroller_zephyr.cpp" ] \
     && [ -f "$QT_ZEPHYR_PREFIX/lib/libQt6Bluetooth.a" ] && EXAMPLES="$EXAMPLES ble-min"
 # ONLY="name ..." runs just those examples (to work on one).
@@ -117,7 +129,7 @@ extra_args() {
     # The example's native_sim.conf says why it needs each setting.
     modbus-min) echo "$CORE_ONLY -DEXTRA_CONF_FILE=$LAYER/examples/modbus-min/native_sim.conf
                       -DEXTRA_DTC_OVERLAY_FILE=$LAYER/examples/modbus-min/emul.overlay" ;;
-    websocket-min|httpserver-min|mqtt-min|coap-min) echo "$CORE_ONLY" ;;
+    websocket-min|httpserver-min|mqtt-min|coap-min|protobuf-min|webchannel-min|remoteobjects-min) echo "$CORE_ONLY" ;;
     sensors-min) echo "$CORE_ONLY -DCONFIG_QT_SENSORS=y
                        -DEXTRA_DTC_OVERLAY_FILE=$LAYER/examples/sensors-min/emul.overlay" ;;
     # 1 ms ticks: the example compares clocks to 2 ms.
