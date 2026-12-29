@@ -135,7 +135,7 @@ LAYER="$(dirname "$HERE")"
 QT_BRANCH="${QT_BRANCH:-dev}"
 SUPER_URL=https://github.com/signal-slot/qt6-for-zephyr.git
 SUBMODULES="qtbase qtdeclarative qtshadertools qtsvg qtquicktimeline qtquick3d qtserialbus qtserialport qtsensors
-            qtwebsockets qthttpserver qtmqtt qtcoap"
+            qtwebsockets qthttpserver qtmqtt qtcoap qtconnectivity"
 # The modules Stage 1 builds (build-qt-zephyr-native-sim.sh, QT_SUBMODULES).
 STAGE1_MODULES="qtbase;qtdeclarative;qtsvg;qtshadertools;qtquicktimeline;qtquick3d"
 mkdir -p "$Q6Z_WORK" || exit 2
@@ -155,6 +155,8 @@ die() { echo "check: FAIL: $*" >&2; exit 1; }
 #   qtserialbus without the feature modbus-tcp (QtNetwork optional) needs
 #   QtNetwork, so then both come together.
 # - QtSerialPort with the Zephyr backend of qtserialport-for-zephyr.
+# - QtBluetooth (qtconnectivity) with the Zephyr backend of
+#   qtconnectivity-for-zephyr.
 # - QtSensors with the "zephyr" plugin of qtsensors-for-zephyr.
 # - With QtNetwork, the stock QtWebSockets, QtHttpServer and QtMqtt: they
 #   build unmodified and work without threads. They are QtNetwork's, so
@@ -165,6 +167,7 @@ die() { echo "check: FAIL: $*" >&2; exit 1; }
 #   then (QT_CONFIG(thread) in qcoapclient.cpp, the mark).
 has_canbus() { [ -d "$QT_SOURCE_DIR/qtserialbus/src/plugins/canbus/zephyrcan" ]; }
 has_serialport() { [ -f "$QT_SOURCE_DIR/qtserialport/src/serialport/qserialport_zephyr.cpp" ]; }
+has_bluetooth() { [ -f "$QT_SOURCE_DIR/qtconnectivity/src/bluetooth/qlowenergycontroller_zephyr.cpp" ]; }
 has_sensors() { [ -d "$QT_SOURCE_DIR/qtsensors/src/plugins/sensors/zephyr" ]; }
 has_coap() { grep -q 'QT_CONFIG(thread)' "$QT_SOURCE_DIR/qtcoap/src/coap/qcoapclient.cpp" 2> /dev/null; }
 canbus_needs_network() {
@@ -178,6 +181,7 @@ stage1_modules() {
     if [ "$(with_network)" = 1 ]; then modules="$modules;qtwebsockets;qthttpserver;qtmqtt"; fi
     if [ "$(with_network)" = 1 ] && has_coap; then modules="$modules;qtcoap"; fi
     if has_serialport; then modules="$modules;qtserialport"; fi
+    if has_bluetooth; then modules="$modules;qtconnectivity"; fi
     if has_sensors; then modules="$modules;qtsensors"; fi
     echo "$modules"
 }

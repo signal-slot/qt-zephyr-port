@@ -35,6 +35,11 @@
 #   the example over the loopback address, checked when the Stage 1
 #   install has QtCoap (libQt6Coap.a; check.sh builds it with QtNetwork
 #   when the qtcoap of QT_SOURCE_DIR is qtcoap-for-zephyr's).
+# - examples/ble-min: Qt Bluetooth's central role against the example's
+#   peer.py, a GATT server in Bumble whose simulated controller Zephyr's
+#   HCI driver reaches over TCP, checked when the qtconnectivity of
+#   QT_SOURCE_DIR has the Zephyr backend; skipped, with a message, when
+#   there is no Bumble (BUMBLE_VENV below).
 # QtConcurrent is not here: it needs Qt's threads, which are checked on QEMU
 # (tools/check.sh threads, examples/concurrent-min).
 #
@@ -50,6 +55,13 @@
 #   BUILD_DIR         build directory (default: a new temporary directory)
 #   XDISPLAY          X display number for Xvfb (default 77)
 #   ONLY              names of the examples to run, to work on one (default: all)
+#   BUMBLE_VENV       a Python venv with Bumble (google/bumble), for ble-min
+#                     (the pool's image sets it); without it, python3 on PATH
+#                     is used if it has Bumble. ble-min is skipped, with a
+#                     message, when neither has it.
+#   BT_MODULES        the Zephyr modules of a Bluetooth build: the PSA Crypto
+#                     provider of Zephyr's Bluetooth host (default: mbedtls
+#                     and tf-psa-crypto under /opt/zephyr-modules)
 #
 # The X server is a private Xvfb: nothing is shown on the user's screen.
 
@@ -87,6 +99,8 @@ EXAMPLES="quick-min widgets-min clock-min"
 [ -f "$QT_ZEPHYR_PREFIX/lib/libQt6Sql.a" ] && EXAMPLES="$EXAMPLES sql-min"
 [ -f "$QT_ZEPHYR_PREFIX/lib/libQt6Network.a" ] && EXAMPLES="$EXAMPLES websocket-min httpserver-min mqtt-min"
 [ -f "$QT_ZEPHYR_PREFIX/lib/libQt6Coap.a" ] && EXAMPLES="$EXAMPLES coap-min"
+[ -f "$QT_SOURCE_DIR/qtconnectivity/src/bluetooth/qlowenergycontroller_zephyr.cpp" ] \
+    && [ -f "$QT_ZEPHYR_PREFIX/lib/libQt6Bluetooth.a" ] && EXAMPLES="$EXAMPLES ble-min"
 # ONLY="name ..." runs just those examples (to work on one).
 [ -z "${ONLY:-}" ] || EXAMPLES="$ONLY"
 # A Qt Core application: no Qt GUI, QML or fonts.
@@ -110,6 +124,7 @@ extra_args() {
     clock-min) echo "$CORE_ONLY -DCONFIG_SYS_CLOCK_TICKS_PER_SEC=1000" ;;
     xml-min) echo "$CORE_ONLY -DCONFIG_QT_XML=y" ;;
     sql-min) echo "$CORE_ONLY -DCONFIG_QT_SQL=y" ;;
+    ble-min) echo "$CORE_ONLY -DEXTRA_CONF_FILE=$LAYER/examples/ble-min/native_sim.conf" ;;
     esac
 }
 
@@ -132,8 +147,48 @@ pixels_match() { # screenshot pixels.txt
     return 0
 }
 
+# ble-min needs a second device and a radio between them: its peer.py, in
+# Bumble, simulates two LE controllers on one link, serves one over HCI on
+# a TCP port and is a GATT server on the other. Zephyr's HCI driver on
+# native_sim (zephyr,bt-hci-userchan) connects to such a port with
+# --bt-dev=ip:port. ble_peer_start starts it and sets BT_ARGS for the
+# example; ble_peer_stop ends it.
+BLE_PORT="${BLE_PORT:-19101}"
+# Zephyr's Bluetooth host over HCI needs a PSA Crypto provider: its random
+# numbers (bt_rand(), for the identity address) and AES come from PSA
+# unless Zephyr's own controller is in the build (BT_CTLR_CRYPTO).
+BT_MODULES="${BT_MODULES:-/opt/zephyr-modules/mbedtls;/opt/zephyr-modules/tf-psa-crypto}"
+# The Python that has Bumble, or nothing.
+bumble_python() {
+    local py
+    for py in ${BUMBLE_VENV:+"$BUMBLE_VENV/bin/python"} python3; do
+        "$py" -c 'import bumble.device' 2> /dev/null && { echo "$py"; return; }
+    done
+}
+ble_peer_start() { # dir bdir
+    local i
+    "$(bumble_python)" "$1/peer.py" "$BLE_PORT" > "$2/peer.log" 2>&1 &
+    peer_pid=$!
+    for i in $(seq 50); do
+        ss -Hltn "sport = :$BLE_PORT" | grep -q . && break
+        kill -0 $peer_pid 2> /dev/null || break
+        sleep 0.2
+    done
+    if ! ss -Hltn "sport = :$BLE_PORT" | grep -q .; then
+        echo "  FAIL peer.py does not listen on $BLE_PORT, log: $2/peer.log"
+        ble_peer_stop
+        return 1
+    fi
+    BT_ARGS="--bt-dev=127.0.0.1:$BLE_PORT"
+}
+ble_peer_stop() {
+    [ -n "${peer_pid:-}" ] && { kill "$peer_pid" 2> /dev/null; wait "$peer_pid"; }
+    peer_pid=
+}
+
 check_example() { # name
-    local name="$1" dir bdir shot fail=0 got x_y want what
+    local name="$1" dir bdir shot fail=0 got x_y want what modules="$LAYER"
+    [ "$name" = ble-min ] && modules="$LAYER;$BT_MODULES"
     dir="$LAYER/examples/$name"
     bdir="$BUILD_DIR/$name"
     mkdir -p "$bdir" || return 1
@@ -144,7 +199,7 @@ check_example() { # name
     # inside a west workspace, and native_sim needs no other module.
     echo "check-native-sim: building in $bdir"
     if ! { cmake -GNinja -S "$LAYER/qt-app" -B "$bdir" -DBOARD=native_sim/native/64 \
-               -DZEPHYR_MODULES="$LAYER" -DQT_APP_DIR="$dir" \
+               -DZEPHYR_MODULES="$modules" -DQT_APP_DIR="$dir" \
                -DQT_HOST_PATH="$QT_HOST_PATH" $(extra_args "$name") \
            && ninja -C "$bdir"; } > "$bdir/build.log" 2>&1; then
         grep -n "CMake Error\|FAILED\|error:\|undefined reference" "$bdir/build.log" | head -20 >&2
@@ -152,13 +207,27 @@ check_example() { # name
         return 1
     fi
 
+    local run_args="" stop_at=20
+    if [ "$name" = ble-min ]; then
+        if [ -z "$(bumble_python)" ]; then
+            echo "check-native-sim: $name: SKIP (no Bumble: set BUMBLE_VENV to a venv with" \
+                 "bumble, or have it in python3 on PATH)"
+            return 0
+        fi
+        command -v ss > /dev/null || { echo "check-native-sim: $name: FAIL ('ss' not found)"; return 1; }
+        ble_peer_start "$dir" "$bdir" || { echo "check-native-sim: $name: FAIL (peer)"; return 1; }
+        run_args="$BT_ARGS" stop_at=30
+    fi
+
     # -stop_at: the simulator ends by itself. Killing it instead makes Zephyr
     # print "programming error: nsif_cpu0_irq_raised_from_sw ...".
     if [ ! -e "$dir/pixels.txt" ]; then
         # Tests itself; it has 20 s (simulated, which native_sim runs in
-        # real time) to print PASS or FAIL.
-        DISPLAY=":$XDISPLAY" "$bdir/zephyr/zephyr.exe" -stop_at=20 > "$bdir/run.log" 2>&1
+        # real time; ble-min 30 s) to print PASS or FAIL.
+        DISPLAY=":$XDISPLAY" "$bdir/zephyr/zephyr.exe" -stop_at=$stop_at $run_args \
+            > "$bdir/run.log" 2>&1
         local run_rc=$?
+        [ "$name" = ble-min ] && ble_peer_stop
         grep -a ': yes\|: no' "$bdir/run.log" | sed 's/^/  /'
         if ! grep -aqx 'PASS' "$bdir/run.log"; then
             echo "  FAIL the test did not print PASS"
