@@ -370,4 +370,17 @@ endfunction()
     target_link_libraries(app PRIVATE
         "$<LINK_LIBRARY:WHOLE_ARCHIVE,${QZA_TARGET}>"
     )
+
+    # The app library comes late in Zephyr's link line: after
+    # zephyr/kernel/libkernel.a, the one Zephyr library that is not linked
+    # whole, so that the kernel code nobody calls stays out. A kernel
+    # function that only the app's own Zephyr code calls (k_timer_init()
+    # in examples/modbus-min/emul_wire.c) was then never pulled in: on
+    # native_sim the link failed with "undefined reference", and on a
+    # board, which links with --unresolved-symbols=ignore-all, the call
+    # would fault. It worked only while Qt's own Zephyr code (in libapp.a,
+    # before the kernel) happened to call the same functions. Naming the
+    # kernel as a library the app library needs makes CMake put
+    # libkernel.a after it too.
+    target_link_libraries(${QZA_TARGET} PRIVATE kernel)
 endfunction()
