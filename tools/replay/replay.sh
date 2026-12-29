@@ -112,7 +112,10 @@ ON_PINS=0
 # The branch the forks' entries in .gitmodules name.
 case "$T" in dev) MOD_BRANCH=dev ;; *.*.*) MOD_BRANCH="${T%.*}" ;; *) MOD_BRANCH="$T" ;; esac
 W="$Q6Z_WORK/replay"
-FORKS="qtbase qtdeclarative qtquick3d qtshadertools qtserialbus qtserialport qtsensors qtcoap"
+# Every module that our .gitmodules points at a fork (../<module>-for-zephyr.git).
+# super() stops when our branch names a fork that is not here.
+FORKS="qtbase qtdeclarative qtquick3d qtshadertools qtserialbus qtserialport qtsensors qtcoap
+       qthttpserver qtconnectivity"
 # The modules the check builds from the forks: all of them.
 CHECKED="$FORKS"
 ORG=signal-slot
@@ -236,14 +239,28 @@ replay() { # <module>
 super() {
     local t="$T" d="$W/super.git" id=super up wt m sha msg
     up="$(git -C "$d" rev-parse -q --verify "$UP_REF^{commit}")" || { FAILED[$id]="upstream qt5 has no $UP_SHORT"; return; }
-    # A pick does not move upstream: the qt5 commit our branch stands on.
+    # A pick does not move upstream and only adds to our branch: the new
+    # commit goes on its tip. (Not on the commit below the tip: pull
+    # requests add Submodules commits to the branch, so it can have several
+    # on top of upstream, and that would drop all but the first ones.)
     if [ $PICK -eq 1 ]; then
-        up="$(git -C "$d" rev-parse -q --verify "refs/remotes/origin/$T^")" || { FAILED[$id]="qt6-for-zephyr has no branch $T"; return; }
+        up="$(git -C "$d" rev-parse -q --verify "refs/remotes/origin/$T")" || { FAILED[$id]="qt6-for-zephyr has no branch $T"; return; }
     fi
     [ $KIND = release ] && git -C "$d" rev-parse -q --verify "refs/ours/v$T" > /dev/null && EXISTS[$id]=1
     for m in $FORKS; do
         [ -z "${FAILED[$m]:-}" ] || { FAILED[$id]="$m was not replayed"; return; }
     done
+    # Our branch must not name a fork that FORKS lacks: the new .gitmodules
+    # would point that module back at upstream, and the branch would lose
+    # the module's port commits without a word. (A branch that does not
+    # exist yet has nothing to compare.)
+    local ours missing=""
+    ours="$(git -C "$d" show "refs/remotes/origin/$MOD_BRANCH:.gitmodules" 2> /dev/null \
+        | sed -n 's|.*url = \.\./\(.*\)-for-zephyr\.git$|\1|p')"
+    for m in $ours; do
+        case " $(echo $FORKS) " in *" $m "*) ;; *) missing="$missing $m" ;; esac
+    done
+    [ -z "$missing" ] || { FAILED[$id]="our $MOD_BRANCH points at forks that FORKS lacks:$missing"; return; }
     wt="$W/wt-super"
     git -C "$d" worktree remove --force "$wt" 2> /dev/null; rm -rf "$wt"
     git -C "$d" worktree prune
@@ -260,9 +277,13 @@ out = []; name = None
 for line in open(path):
     m = re.match(r'\[submodule "(.*)"\]', line)
     if m: name = m.group(1)
-    u = re.match(r'(\s*url = )\.\./(.*)\n', line)
-    if u:
-        line = f'{u.group(1)}../{name}-for-zephyr.git\n' if name in forks else f'{u.group(1)}https://code.qt.io/qt/{u.group(2)}\n'
+    # Any URL: a pick starts from our branch, whose .gitmodules already
+    # names some modules by their absolute URL upstream.
+    u = re.match(r'(\s*url = )(.*)\n', line)
+    if u and name in forks:
+        line = f'{u.group(1)}../{name}-for-zephyr.git\n'
+    elif u and u.group(2).startswith('../'):
+        line = f'{u.group(1)}https://code.qt.io/qt/{u.group(2)[3:]}\n'
     if name in forks and re.match(r'\s*branch = ', line):
         line = re.sub(r'branch = .*', f'branch = {branch}', line)
     out.append(line)
@@ -296,7 +317,14 @@ github.com/$ORG/qt-zephyr-port.
         msg="$msg
 $m: $(git -C "$W/$m.git" rev-parse --short=10 "new/$t") ($(git -C "$W/$m.git" rev-list --count "${ONTO[$m]}..new/$t") commits on $(git -C "$W/$m.git" rev-parse --short=10 "${ONTO[$m]}"))"
     done
-    git -C "$wt" add .gitmodules && git -C "$wt" commit -q -m "$msg" || { FAILED[$id]="cannot commit the submodule change"; return; }
+    git -C "$wt" add .gitmodules || { FAILED[$id]="cannot stage .gitmodules"; return; }
+    # A pick that changes no submodule: our branch as it is.
+    if [ $PICK -eq 1 ] && git -C "$wt" diff --cached --quiet; then
+        git -C "$d" worktree remove --force "$wt"; git -C "$d" branch -q -f "new/$t" "refs/remotes/origin/$t"
+        git -C "$d" worktree add -q "$wt" "new/$t" || { FAILED[$id]="cannot check out $t"; return; }
+        MADE[$id]=1; report "super $t: unchanged"; return
+    fi
+    git -C "$wt" commit -q -m "$msg" || { FAILED[$id]="cannot commit the submodule change"; return; }
     # A branch, and nothing moved: keep our commit instead of an equal new one.
     if [ $KIND = branch ] && [ "$(git -C "$d" rev-parse "new/$t^{tree}" "new/$t^")" = "$(git -C "$d" rev-parse "refs/remotes/origin/$t^{tree}" "refs/remotes/origin/$t^" 2> /dev/null)" ]; then
         git -C "$d" worktree remove --force "$wt"; git -C "$d" branch -q -f "new/$t" "refs/remotes/origin/$t"
@@ -304,7 +332,11 @@ $m: $(git -C "$W/$m.git" rev-parse --short=10 "new/$t") ($(git -C "$W/$m.git" re
         MADE[$id]=1; report "super $t: unchanged"; return
     fi
     MADE[$id]=1
-    report "super $T: upstream qt5 $UP_SHORT $(git -C "$d" rev-parse --short=10 "$up") plus the submodule commit"
+    if [ $PICK -eq 1 ]; then
+        report "super $T: our $T $(git -C "$d" rev-parse --short=10 "$up") plus a submodule commit"
+    else
+        report "super $T: upstream qt5 $UP_SHORT $(git -C "$d" rev-parse --short=10 "$up") plus the submodule commit"
+    fi
     [ -z "${EXISTS[$id]:-}" ] || report "super $T: our tag v$T exists already"
 }
 
