@@ -88,6 +88,25 @@ case "$QT_VERSION_OF_SOURCES" in
 esac
 STAGE1_SUBMODULES="${QT_SUBMODULES:-$STAGE1_SUBMODULES}"
 builds() { case ";$STAGE1_SUBMODULES;" in *";$1;"*) echo ON ;; *) echo OFF ;; esac; }
+# BUILD_<module> for every module of QT_SOURCE_DIR: ON for those in
+# STAGE1_SUBMODULES, OFF for the others. Qt's configure adds the
+# dependencies of the modules it builds by itself, the optional ones
+# ("recommends" in .gitmodules) too, unless BUILD_<dep> is OFF. That built
+# modules nobody asked for, and some cannot build here: qtwebchannel
+# recommends qtwebsockets, which needs QtNetwork, and without QtNetwork
+# (tools/check.sh without WITH_NETWORK) the configure stopped
+# (2026-12-29). Likewise qtdeclarative pulls qtshadertools, whose target
+# libraries need libstdc++ threads that this build does not have; what
+# qtdeclarative needs from it is the host qsb, from QT_HOST_PATH. A
+# required dependency that is not in STAGE1_SUBMODULES now stops the
+# configure with a message that names it, instead of being built.
+# qtdeclarative and qtsvg are always ON (CMAKE_OPTS below).
+[ -f "$QT_SOURCE_DIR/.gitmodules" ] || error "QT_SOURCE_DIR ($QT_SOURCE_DIR) has no .gitmodules"
+BUILD_MODULE_OPTS=()
+for m in $(sed -n 's/^\[submodule "\(.*\)"\]$/\1/p' "$QT_SOURCE_DIR/.gitmodules"); do
+    case "$m" in qtdeclarative|qtsvg) continue ;; esac
+    BUILD_MODULE_OPTS+=("-DBUILD_$m=$(builds "$m")")
+done
 info "  build:       $BUILD_DIR"
 info "  prefix:      $PREFIX"
 info "  ZEPHYR_BASE: $ZEPHYR_BASE"
@@ -319,17 +338,9 @@ CMAKE_OPTS=(
     # qt5/CMakeLists.txt:71 skip the submodule dependency check.
     -DBUILD_qtdeclarative=ON
     -DBUILD_qtsvg=ON
-    # qtshadertools gets auto-pulled by qtdeclarative as a dependency,
-    # but its runtime libraries hit std::mutex / lvalue-conversion
-    # errors when cross-built without full libstdc++ threads.  Skip the
-    # target build -- the only thing qtdeclarative actually needs from
-    # qtshadertools is the host `qsb` tool, which lives in QT_HOST_PATH.
-    "-DBUILD_qtshadertools=$(builds qtshadertools)"
-    "-DBUILD_qtquick3d=$(builds qtquick3d)"
-    "-DBUILD_qtquicktimeline=$(builds qtquicktimeline)"
-    "-DBUILD_qtserialbus=$(builds qtserialbus)"
-    "-DBUILD_qtserialport=$(builds qtserialport)"
-    "-DBUILD_qtsensors=$(builds qtsensors)"
+    # Every other module: BUILD_<module> from STAGE1_SUBMODULES (see
+    # BUILD_MODULE_OPTS above), so Qt builds no module it was not asked for.
+    "${BUILD_MODULE_OPTS[@]}"
     # Qt Quick 3D on the target: no assimp asset importer (a host tooling
     # step; balsam converts assets on the host) and no OpenXR. Both are
     # large and thread-based; the runtime renderer needs neither.
