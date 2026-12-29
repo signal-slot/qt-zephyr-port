@@ -76,7 +76,7 @@ fi
     || error "Zephyr source headers not found under $ZEPHYR_BASE/include/zephyr"
 [ -d "$QT_HOST_PATH" ] || error "QT_HOST_PATH (host Qt6 tools) not found at $QT_HOST_PATH"
 
-# QtSerialBus (CAN), QtSerialPort and QtSensors, when the forks in
+# QtSerialBus (CAN), QtSerialPort, QtSensors and QtBluetooth, when the forks in
 # QT_SOURCE_DIR have their Zephyr code (the marks tools/check.sh uses).
 # Without QtNetwork (WITH_NETWORK=0) QtSerialBus has no Modbus TCP; that
 # needs a qtserialbus where QtNetwork is optional (feature modbus-tcp), and
@@ -88,6 +88,8 @@ STAGE1_SUBMODULES="qtbase;qtdeclarative;qtsvg"
     && STAGE1_SUBMODULES="$STAGE1_SUBMODULES;qtserialport"
 [ -d "$QT_SOURCE_DIR/qtsensors/src/plugins/sensors/zephyr" ] \
     && STAGE1_SUBMODULES="$STAGE1_SUBMODULES;qtsensors"
+[ -f "$QT_SOURCE_DIR/qtconnectivity/src/bluetooth/qlowenergycontroller_zephyr.cpp" ] \
+    && STAGE1_SUBMODULES="$STAGE1_SUBMODULES;qtconnectivity"
 builds() { case ";$STAGE1_SUBMODULES;" in *";$1;"*) echo ON ;; *) echo OFF ;; esac; }
 
 NET_SHIM_DIR="$HERE/stage1-net-shim"
@@ -383,6 +385,7 @@ CMAKE_OPTS=(
     "-DBUILD_qtserialbus=$(builds qtserialbus)"
     "-DBUILD_qtserialport=$(builds qtserialport)"
     "-DBUILD_qtsensors=$(builds qtsensors)"
+    "-DBUILD_qtconnectivity=$(builds qtconnectivity)"
     # qtshadertools gets auto-pulled by qtdeclarative as a dependency,
     # but its runtime libraries hit std::mutex / lvalue-conversion
     # errors when cross-built without full libstdc++ threads.  Skip the
