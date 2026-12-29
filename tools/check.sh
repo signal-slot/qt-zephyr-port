@@ -135,7 +135,8 @@ LAYER="$(dirname "$HERE")"
 QT_BRANCH="${QT_BRANCH:-dev}"
 SUPER_URL=https://github.com/signal-slot/qt6-for-zephyr.git
 SUBMODULES="qtbase qtdeclarative qtshadertools qtsvg qtquicktimeline qtquick3d qtserialbus qtserialport qtsensors
-            qtwebsockets qthttpserver qtmqtt qtcoap qtconnectivity"
+            qtwebsockets qthttpserver qtmqtt qtcoap qtconnectivity
+            qtwebchannel qtgrpc qtremoteobjects"
 # The modules Stage 1 builds (build-qt-zephyr-native-sim.sh, QT_SUBMODULES).
 STAGE1_MODULES="qtbase;qtdeclarative;qtsvg;qtshadertools;qtquicktimeline;qtquick3d"
 mkdir -p "$Q6Z_WORK" || exit 2
@@ -169,6 +170,14 @@ has_canbus() { [ -d "$QT_SOURCE_DIR/qtserialbus/src/plugins/canbus/zephyrcan" ];
 has_serialport() { [ -f "$QT_SOURCE_DIR/qtserialport/src/serialport/qserialport_zephyr.cpp" ]; }
 has_bluetooth() { [ -f "$QT_SOURCE_DIR/qtconnectivity/src/bluetooth/qlowenergycontroller_zephyr.cpp" ]; }
 has_sensors() { [ -d "$QT_SOURCE_DIR/qtsensors/src/plugins/sensors/zephyr" ]; }
+# QtGrpc's tools (qtprotobufgen, qtgrpcgen) are plugins of protoc: they need
+# protoc and the libprotobuf and libprotoc headers on the host (Ubuntu:
+# protobuf-compiler, libprotobuf-dev, libprotoc-dev). Without them there is no
+# qt_add_protobuf, so QtGrpc is not built at all.
+has_protobuf_host() {
+    command -v protoc > /dev/null && [ -f /usr/include/google/protobuf/compiler/plugin.h ]
+}
+has_remoteobjects() { grep -q 'TARGET Qt::Network' "$QT_SOURCE_DIR/qtremoteobjects/src/CMakeLists.txt" 2> /dev/null; }
 has_coap() { grep -q 'QT_CONFIG(thread)' "$QT_SOURCE_DIR/qtcoap/src/coap/qcoapclient.cpp" 2> /dev/null; }
 canbus_needs_network() {
     has_canbus && ! grep -q '"modbus-tcp"' "$QT_SOURCE_DIR/qtserialbus/src/serialbus/configure.cmake"
@@ -181,6 +190,9 @@ stage1_modules() {
     if [ "$(with_network)" = 1 ]; then modules="$modules;qtwebsockets;qthttpserver;qtmqtt"; fi
     if [ "$(with_network)" = 1 ] && has_coap; then modules="$modules;qtcoap"; fi
     if has_serialport; then modules="$modules;qtserialport"; fi
+    modules="$modules;qtwebchannel"
+    if has_protobuf_host; then modules="$modules;qtgrpc"; fi
+    if [ "$(with_network)" = 1 ] && has_remoteobjects; then modules="$modules;qtremoteobjects"; fi
     if has_bluetooth; then modules="$modules;qtconnectivity"; fi
     if has_sensors; then modules="$modules;qtsensors"; fi
     echo "$modules"
@@ -206,18 +218,26 @@ module_dir() { # <submodule>
 }
 
 # The modules whose tools a Stage 1 runs on the host (Qt Quick 3D: balsam,
-# shadergen, ...).
-HOST_MODULES="qtbase qtshadertools qtdeclarative qtquicktimeline qtquick3d"
+# shadergen, ...; QtGrpc: the protoc plugins qtprotobufgen and qtgrpcgen;
+# QtRemoteObjects: repc). QtGrpc's tools need libprotobuf and protoc on the
+# host (libprotobuf-dev, libprotoc-dev, protobuf-compiler).
+host_modules() {
+    local modules="qtbase qtshadertools qtdeclarative qtquicktimeline qtquick3d"
+    if has_protobuf_host; then modules="$modules qtgrpc"; fi
+    if has_remoteobjects; then modules="$modules qtremoteobjects"; fi
+    echo "$modules"
+}
 
 # How the host Qt is configured. Stage 1 takes only its tools (moc, rcc,
 # uic, syncqt, qsb, qmlcachegen, qmltyperegistrar, ...) and their CMake
-# packages, so what no tool needs is left out: the modules that only a
-# program would link (SQL, Test, Network, D-Bus, Print Support) and the
+# packages, so what no tool needs is left out (QtNetwork stays: the tool repc
+# of QtRemoteObjects needs its CMake package): the modules that only a
+# program would link (SQL, Test, D-Bus, Print Support) and the
 # Qt Quick Controls styles. A unity build (supported by Qt, built in Qt's CI)
 # compiles several sources as one.
 HOST_CONFIGURE="-release -unity-build -nomake examples -nomake tests
     -no-feature-xcb -no-feature-vulkan
-    -no-feature-sql -no-feature-testlib -no-feature-network -no-feature-dbus
+    -no-feature-sql -no-feature-testlib -no-feature-dbus
     -no-feature-printsupport -no-feature-quick3d-assimp
     -no-feature-quickcontrols2-fusion -no-feature-quickcontrols2-imagine
     -no-feature-quickcontrols2-material -no-feature-quickcontrols2-universal
@@ -258,8 +278,8 @@ kept_root() { # <value of the variable> <name>
 host_qt_dir() {
     local ver key
     ver=$(qt_version) || exit 1
-    key=$({ echo "$HOST_CONFIGURE"; modules_state $HOST_MODULES || exit 1; } | sha1sum | cut -c1-12) \
-        || die "cannot read the sources of $HOST_MODULES"
+    key=$({ echo "$HOST_CONFIGURE"; modules_state $(host_modules) || exit 1; } | sha1sum | cut -c1-12) \
+        || die "cannot read the sources of $(host_modules)"
     echo "$(kept_root "${QT_HOST_ROOT:-}" qt-host)/$ver-$key"
 }
 
@@ -435,7 +455,7 @@ step_host() {
         # QT_HOST_PATH in the environment would make this a cross build.
         # shellcheck disable=SC2086
         (cd "$hb" && env -u QT_HOST_PATH "$QT_SOURCE_DIR/configure" -prefix "$dir" \
-            -submodules "$(echo $HOST_MODULES | tr ' ' ',')" $HOST_CONFIGURE \
+            -submodules "$(host_modules | tr ' ' ',')" $HOST_CONFIGURE \
             > "$Q6Z_WORK/host-configure.log" 2>&1) || {
             tail -30 "$Q6Z_WORK/host-configure.log" >&2
             die "host: configure (log: $Q6Z_WORK/host-configure.log)"; }

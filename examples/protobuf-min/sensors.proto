@@ -1,0 +1,19 @@
+syntax = "proto3";
+
+package zephyr.min;
+
+message Temperature {
+    enum Unit {
+        Farenheit = 0;
+        Celsius = 1;
+    }
+    sint32 value = 1;
+    Unit units = 2;
+}
+
+message Reading {
+    string name = 1;
+    double level = 2;
+    Temperature temperature = 3;
+    repeated int32 samples = 4;
+}
