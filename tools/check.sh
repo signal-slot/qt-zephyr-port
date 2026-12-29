@@ -662,6 +662,7 @@ step_threads() {
     # with Zephyr's network stack and Qt's threads.
     local modules="qtbase;qtdeclarative;qtsvg;qtwebsockets;qthttpserver;qtmqtt"
     if has_coap; then modules="$modules;qtcoap"; fi
+    if has_protobuf_host; then modules="$modules;qtgrpc"; fi
     settings="$settings QT_SUBMODULES=$modules"
     tp="$(stage1_dir aarch64-threads "$settings" "$(sdk_toolchain "$sdk")" \
         build-qt-zephyr-rpi4.sh stage1-net-shim tools/rpi4-pins.sh)" || exit 1

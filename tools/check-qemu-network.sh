@@ -5,7 +5,8 @@
 # QtNetwork, Zephyr's loopback interface) and runs it RUNS times. So it does
 # with each stock network module's self-test whose module the Stage 1 install
 # has: websocket-min (QtWebSockets), httpserver-min (QtHttpServer), mqtt-min
-# (QtMqtt) and coap-min (QtCoap), the same examples check-native-sim.sh runs.
+# (QtMqtt), coap-min (QtCoap) and grpc-min (QtGrpc, which needs QtNetwork's
+# HTTP, so threads; only here), the same examples check-native-sim.sh runs.
 # On native_sim they use the host's sockets; here every byte goes through
 # Zephyr's network stack, and with threads (a53) QCoapClient runs its
 # worker QThread. A run passes when the test prints PASS. Exits 0 only when
@@ -67,7 +68,7 @@ modules="$LAYER"
 must=""
 # The module self-tests and the library each needs in the install.
 EXAMPLES_DEFAULT="network-min"
-for pair in websocket-min:WebSockets httpserver-min:HttpServer mqtt-min:Mqtt coap-min:Coap; do
+for pair in websocket-min:WebSockets httpserver-min:HttpServer mqtt-min:Mqtt coap-min:Coap grpc-min:Grpc; do
     [ -f "$QT_ZEPHYR_PREFIX/lib/libQt6${pair#*:}.a" ] && EXAMPLES_DEFAULT="$EXAMPLES_DEFAULT ${pair%%:*}"
 done
 EXAMPLES="${EXAMPLES:-$EXAMPLES_DEFAULT}"
