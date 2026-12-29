@@ -44,11 +44,12 @@
 #   on the loopback address, checked when the Stage 1 install has
 #   QtRemoteObjects (libQt6RemoteObjects.a; check.sh builds it when the
 #   qtremoteobjects of QT_SOURCE_DIR is qtremoteobjects-for-zephyr's);
-# - examples/ble-min: Qt Bluetooth's central role against the example's
-#   peer.py, a GATT server in Bumble whose simulated controller Zephyr's
-#   HCI driver reaches over TCP, checked when the qtconnectivity of
-#   QT_SOURCE_DIR has the Zephyr backend; skipped, with a message, when
-#   there is no Bumble (BUMBLE_VENV below).
+# - examples/ble-min and ble-peripheral-min: Qt Bluetooth's central role
+#   against the example's peer.py, a GATT server in Bumble, and its
+#   peripheral role against a central in Bumble; Zephyr's HCI driver
+#   reaches the simulated controller of peer.py over TCP. Checked when
+#   the qtconnectivity of QT_SOURCE_DIR has the Zephyr backend; skipped,
+#   with a message, when there is no Bumble (BUMBLE_VENV below).
 # QtConcurrent is not here: it needs Qt's threads, which are checked on QEMU
 # (tools/check.sh threads, examples/concurrent-min).
 #
@@ -64,9 +65,9 @@
 #   BUILD_DIR         build directory (default: a new temporary directory)
 #   XDISPLAY          X display number for Xvfb (default 77)
 #   ONLY              names of the examples to run, to work on one (default: all)
-#   BUMBLE_VENV       a Python venv with Bumble (google/bumble), for ble-min
+#   BUMBLE_VENV       a Python venv with Bumble (google/bumble), for ble-*
 #                     (the pool's image sets it); without it, python3 on PATH
-#                     is used if it has Bumble. ble-min is skipped, with a
+#                     is used if it has Bumble. ble-* are skipped, with a
 #                     message, when neither has it.
 #   BT_MODULES        the Zephyr modules of a Bluetooth build: the PSA Crypto
 #                     provider of Zephyr's Bluetooth host (default: mbedtls
@@ -112,7 +113,7 @@ EXAMPLES="quick-min widgets-min clock-min"
 [ -f "$QT_ZEPHYR_PREFIX/lib/libQt6WebChannel.a" ] && EXAMPLES="$EXAMPLES webchannel-min"
 [ -f "$QT_ZEPHYR_PREFIX/lib/libQt6RemoteObjects.a" ] && EXAMPLES="$EXAMPLES remoteobjects-min"
 [ -f "$QT_SOURCE_DIR/qtconnectivity/src/bluetooth/qlowenergycontroller_zephyr.cpp" ] \
-    && [ -f "$QT_ZEPHYR_PREFIX/lib/libQt6Bluetooth.a" ] && EXAMPLES="$EXAMPLES ble-min"
+    && [ -f "$QT_ZEPHYR_PREFIX/lib/libQt6Bluetooth.a" ] && EXAMPLES="$EXAMPLES ble-min ble-peripheral-min"
 # ONLY="name ..." runs just those examples (to work on one).
 [ -z "${ONLY:-}" ] || EXAMPLES="$ONLY"
 # A Qt Core application: no Qt GUI, QML or fonts.
@@ -136,7 +137,7 @@ extra_args() {
     clock-min) echo "$CORE_ONLY -DCONFIG_SYS_CLOCK_TICKS_PER_SEC=1000" ;;
     xml-min) echo "$CORE_ONLY -DCONFIG_QT_XML=y" ;;
     sql-min) echo "$CORE_ONLY -DCONFIG_QT_SQL=y" ;;
-    ble-min) echo "$CORE_ONLY -DEXTRA_CONF_FILE=$LAYER/examples/ble-min/native_sim.conf" ;;
+    ble-min|ble-peripheral-min) echo "$CORE_ONLY -DEXTRA_CONF_FILE=$LAYER/examples/$1/bluetooth.conf" ;;
     esac
 }
 
@@ -159,9 +160,9 @@ pixels_match() { # screenshot pixels.txt
     return 0
 }
 
-# ble-min needs a second device and a radio between them: its peer.py, in
-# Bumble, simulates two LE controllers on one link, serves one over HCI on
-# a TCP port and is a GATT server on the other. Zephyr's HCI driver on
+# A Bluetooth example (ble-*) needs a second device and a radio between
+# them: its peer.py, in Bumble, simulates two LE controllers on one link,
+# serves one over HCI on a TCP port and is the other device on the other. Zephyr's HCI driver on
 # native_sim (zephyr,bt-hci-userchan) connects to such a port with
 # --bt-dev=ip:port. ble_peer_start starts it and sets BT_ARGS for the
 # example; ble_peer_stop ends it.
@@ -179,7 +180,8 @@ bumble_python() {
 }
 ble_peer_start() { # dir bdir
     local i
-    "$(bumble_python)" "$1/peer.py" "$BLE_PORT" > "$2/peer.log" 2>&1 &
+    PYTHONPATH="$LAYER/examples/ble-common" "$(bumble_python)" "$1/peer.py" "$BLE_PORT" \
+        > "$2/peer.log" 2>&1 &
     peer_pid=$!
     for i in $(seq 50); do
         ss -Hltn "sport = :$BLE_PORT" | grep -q . && break
@@ -200,7 +202,8 @@ ble_peer_stop() {
 
 check_example() { # name
     local name="$1" dir bdir shot fail=0 got x_y want what modules="$LAYER"
-    [ "$name" = ble-min ] && modules="$LAYER;$BT_MODULES"
+    # A Bluetooth example: it has a peer.py.
+    [ -e "$LAYER/examples/$name/peer.py" ] && modules="$LAYER;$BT_MODULES"
     dir="$LAYER/examples/$name"
     bdir="$BUILD_DIR/$name"
     mkdir -p "$bdir" || return 1
@@ -220,7 +223,7 @@ check_example() { # name
     fi
 
     local run_args="" stop_at=20
-    if [ "$name" = ble-min ]; then
+    if [ -e "$dir/peer.py" ]; then
         if [ -z "$(bumble_python)" ]; then
             echo "check-native-sim: $name: SKIP (no Bumble: set BUMBLE_VENV to a venv with" \
                  "bumble, or have it in python3 on PATH)"
@@ -235,11 +238,11 @@ check_example() { # name
     # print "programming error: nsif_cpu0_irq_raised_from_sw ...".
     if [ ! -e "$dir/pixels.txt" ]; then
         # Tests itself; it has 20 s (simulated, which native_sim runs in
-        # real time; ble-min 30 s) to print PASS or FAIL.
+        # real time; ble-* 30 s) to print PASS or FAIL.
         DISPLAY=":$XDISPLAY" "$bdir/zephyr/zephyr.exe" -stop_at=$stop_at $run_args \
             > "$bdir/run.log" 2>&1
         local run_rc=$?
-        [ "$name" = ble-min ] && ble_peer_stop
+        [ -e "$dir/peer.py" ] && ble_peer_stop
         grep -a ': yes\|: no' "$bdir/run.log" | sed 's/^/  /'
         if ! grep -aqx 'PASS' "$bdir/run.log"; then
             echo "  FAIL the test did not print PASS"

@@ -2,7 +2,8 @@
 # check-rt1170-link.sh: link the module's examples for the RT1170, strictly.
 #
 # Builds examples/quick-min and examples/widgets-min, and canbus-min,
-# serialport-min and sensors-min when the Qt sources have their Zephyr code
+# serialport-min, sensors-min, ble-min and ble-peripheral-min when the Qt
+# sources have their Zephyr code
 # (the marks check-native-sim.sh uses), and Qt's own Widgets gallery
 # (qtbase/examples/widgets/gallery) and Quick Controls gallery
 # (qtdeclarative/examples/quickcontrols/gallery) as they are in
@@ -30,6 +31,9 @@
 #                     (default: hal_nxp and cmsis_6 under /opt/zephyr-modules,
 #                     where the image of the orion pool has them), at the
 #                     revisions ZEPHYR_BASE's west.yml names
+#   BT_MODULES        the PSA Crypto provider of Zephyr's Bluetooth host, for
+#                     ble-*, as in check-native-sim.sh (default: mbedtls and
+#                     tf-psa-crypto under /opt/zephyr-modules)
 #   BUILD_DIR         build directory (default: a new temporary directory)
 #   PREREQUISITES_ONLY  1: only check that RT1170_MODULES and the galleries
 #                     are there (check.sh does it before Stage 1)
@@ -40,6 +44,7 @@ HERE="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
 LAYER="$(dirname "$HERE")"
 : "${ZEPHYR_BASE:?set ZEPHYR_BASE to the Zephyr sources}"
 RT1170_MODULES="${RT1170_MODULES:-/opt/zephyr-modules/hal_nxp;/opt/zephyr-modules/cmsis_6}"
+BT_MODULES="${BT_MODULES:-/opt/zephyr-modules/mbedtls;/opt/zephyr-modules/tf-psa-crypto}"
 
 # A missing module stops the devicetree step with "No such file" for a
 # pinctrl header, or CMake with a missing CMSIS header, far from the cause.
@@ -89,6 +94,9 @@ EXAMPLES="quick-min widgets-min"
 [ -f "$QT_SOURCE_DIR/qtserialport/src/serialport/qserialport_zephyr.cpp" ] \
     && EXAMPLES="$EXAMPLES serialport-min"
 [ -d "$QT_SOURCE_DIR/qtsensors/src/plugins/sensors/zephyr" ] && EXAMPLES="$EXAMPLES sensors-min"
+# Qt Bluetooth: the only 32-bit, picolibc build of its Zephyr backend.
+[ -f "$QT_SOURCE_DIR/qtconnectivity/src/bluetooth/qlowenergycontroller_zephyr.cpp" ] \
+    && [ -f "$QT_ZEPHYR_PREFIX/lib/libQt6Bluetooth.a" ] && EXAMPLES="$EXAMPLES ble-min ble-peripheral-min"
 EXAMPLES="$EXAMPLES widgets-gallery quickcontrols-gallery"
 # The Kconfig of each example, as in check-native-sim.sh. canbus-min gets
 # Zephyr's emulated CAN controller, which the RT1170 does not have.
@@ -103,6 +111,13 @@ extra_args() {
                           -DEXTRA_DTC_OVERLAY_FILE=$LAYER/examples/serialport-min/emul.overlay" ;;
     sensors-min) echo "$CORE_ONLY -DCONFIG_QT_SENSORS=y
                        -DEXTRA_DTC_OVERLAY_FILE=$LAYER/examples/sensors-min/emul.overlay" ;;
+    # The EVKB's Bluetooth controller is the NXP NW612 of its M.2 module,
+    # on LPUART2 (Zephyr's board files). Its driver uploads the module's
+    # firmware, a blob of hal_nxp that the image does not have:
+    # BUILD_ONLY_NO_BLOBS builds the driver without it, for this check only
+    # (the firmware cannot work).
+    ble-min|ble-peripheral-min) echo "$CORE_ONLY -DEXTRA_CONF_FILE=$LAYER/examples/$1/bluetooth.conf
+                       -DCONFIG_BUILD_ONLY_NO_BLOBS=y" ;;
     esac
 }
 
@@ -110,11 +125,13 @@ fail=0
 for name in $EXAMPLES; do
     bdir="$BUILD_DIR/$name"
     rm -rf "$bdir"
+    modules="$LAYER;$RT1170_MODULES"
+    case "$name" in ble-*) modules="$modules;$BT_MODULES" ;; esac
     # -DZEPHYR_MODULES, not ZEPHYR_EXTRA_MODULES: Zephyr reads the latter only
     # inside a west workspace.
     # shellcheck disable=SC2046
     if ! cmake -GNinja -S "$LAYER/qt-app" -B "$bdir" -DBOARD=mimxrt1170_evk@B/mimxrt1176/cm7 \
-            -DSHIELD=rk055hdmipi4ma0 -DZEPHYR_MODULES="$LAYER;$RT1170_MODULES" \
+            -DSHIELD=rk055hdmipi4ma0 -DZEPHYR_MODULES="$modules" \
             -DQT_APP_DIR="$(app_dir "$name")" -DQT_HOST_PATH="$QT_HOST_PATH" \
             $(extra_args "$name") > "$bdir.log" 2>&1; then
         grep -n "CMake Error\|error:" "$bdir.log" | head -10
