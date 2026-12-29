@@ -310,6 +310,12 @@ set(TEST_subarch_result "" CACHE STRING "")
 set(TEST_buildAbi "arm64-little_endian-lp64" CACHE STRING "")
 EOF
 
+# The modules of this build; BUILD_<module> for every module
+# (stage1-modules.sh says why).
+STAGE1_SUBMODULES="${QT_SUBMODULES:-qtbase;qtdeclarative;qtsvg}"
+. "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/stage1-modules.sh"
+stage1_module_opts "$QT_SOURCE_DIR" "$STAGE1_SUBMODULES" || exit 1
+
 CMAKE_OPTS=(
     -DCMAKE_INSTALL_PREFIX="$PREFIX"
     -DCMAKE_TOOLCHAIN_FILE="${BUILD_DIR}/zephyr-rpi4-toolchain.cmake"
@@ -466,7 +472,7 @@ CMAKE_OPTS=(
     # (Quick 3D links QtShaderTools for its runtime material shader
     # generation, so the target-side library is built then; see the
     # BUILD_qtshadertools note below).
-    "-DQT_BUILD_SUBMODULES=${QT_SUBMODULES:-qtbase;qtdeclarative;qtsvg}"
+    "-DQT_BUILD_SUBMODULES=$STAGE1_SUBMODULES"
     # Explicitly force these submodules ON.  An earlier Tier 2 build
     # configured this tree with -DBUILD_qtdeclarative=OFF and the cache
     # still carries it as UNINITIALIZED=OFF, which makes
@@ -478,9 +484,10 @@ CMAKE_OPTS=(
     # errors when cross-built without full libstdc++ threads.  Skip the
     # target build -- the only thing qtdeclarative actually needs from
     # qtshadertools is the host `qsb` tool, which lives in QT_HOST_PATH.
-    "-DBUILD_qtshadertools=$(case ";${QT_SUBMODULES:-}" in *";qtshadertools;"*|*";qtshadertools") echo ON;; *) echo OFF;; esac)"
-    "-DBUILD_qtquick3d=$(case ";${QT_SUBMODULES:-}" in *";qtquick3d;"*|*";qtquick3d") echo ON;; *) echo OFF;; esac)"
-    "-DBUILD_qtquicktimeline=$(case ";${QT_SUBMODULES:-}" in *";qtquicktimeline;"*|*";qtquicktimeline") echo ON;; *) echo OFF;; esac)"
+    # Every other module: BUILD_<module> from STAGE1_SUBMODULES
+    # (stage1-modules.sh), qtshadertools, qtquick3d and qtquicktimeline
+    # included.
+    "${STAGE1_MODULE_OPTS[@]}"
     # Qt Quick 3D on the target: no assimp asset importer (a host tooling
     # step; balsam converts assets on the host) and no OpenXR. Both are
     # large and thread-based; the runtime renderer needs neither.

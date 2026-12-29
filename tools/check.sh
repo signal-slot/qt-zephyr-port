@@ -512,7 +512,7 @@ native_sim_settings() {
 }
 native_sim_dir() {
     stage1_dir native-sim "$(native_sim_settings)" "$(gcc --version | head -1); $(g++ --version | head -1)" \
-        build-qt-zephyr-native-sim.sh
+        build-qt-zephyr-native-sim.sh stage1-modules.sh
 }
 
 # The native_sim Stage 1 for these sources, for the steps that use it.
@@ -665,7 +665,7 @@ step_threads() {
     if has_protobuf_host; then modules="$modules;qtgrpc"; fi
     settings="$settings QT_SUBMODULES=$modules"
     tp="$(stage1_dir aarch64-threads "$settings" "$(sdk_toolchain "$sdk")" \
-        build-qt-zephyr-rpi4.sh stage1-net-shim tools/rpi4-pins.sh)" || exit 1
+        build-qt-zephyr-rpi4.sh stage1-modules.sh stage1-net-shim tools/rpi4-pins.sh)" || exit 1
     # shellcheck disable=SC2086
     build_kept_stage1 "$tp" "$THREADS_GIB" "$Q6Z_WORK/threads-stage1.log" "$sdk" \
         env $settings ZEPHYR_SDK_INSTALL_DIR="$sdk" bash "$LAYER/build-qt-zephyr-rpi4.sh"
@@ -689,7 +689,7 @@ step_rt1170_link() {
     # (2026-12-27).
     rm -rf "$BUILD_DIR"
     rp="$(stage1_dir rt1170 "$settings" "$(sdk_toolchain "$ZEPHYR_SDK_INSTALL_DIR")" \
-        build-qt-zephyr-rt1170.sh stage1-net-shim)" || exit 1
+        build-qt-zephyr-rt1170.sh stage1-modules.sh stage1-net-shim)" || exit 1
     # shellcheck disable=SC2086
     build_kept_stage1 "$rp" "$RT1170_GIB" "$Q6Z_WORK/rt1170-stage1.log" "" \
         env $settings bash "$LAYER/build-qt-zephyr-rt1170.sh"

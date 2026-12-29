@@ -196,16 +196,17 @@ pixels_match() { # screenshot pixels.txt
 }
 
 # A Bluetooth example (ble-*) needs a second device and a radio between
-# them: its peer.py, in Bumble, simulates two LE controllers on one link,
-# serves one over HCI on a TCP port and is the other device on the other. Zephyr's HCI driver on
+# them: its peer.py, in Bumble, simulates two LE controllers on one link
+# (../examples/ble-common/zephyr_link.py), serves one over HCI on a TCP
+# port and is the other device on the other. Zephyr's HCI driver on
 # native_sim (zephyr,bt-hci-userchan) connects to such a port with
 # --bt-dev=ip:port. ble_peer_start starts it and sets BT_ARGS for the
 # example; ble_peer_stop ends it.
 BLE_PORT="${BLE_PORT:-19101}"
-# Zephyr's Bluetooth host over HCI needs a PSA Crypto provider: its random
-# numbers (bt_rand(), for the identity address) and AES come from PSA
-# unless Zephyr's own controller is in the build (BT_CTLR_CRYPTO).
-BT_MODULES="${BT_MODULES:-/opt/zephyr-modules/mbedtls;/opt/zephyr-modules/tf-psa-crypto}"
+# The crypto modules of a Bluetooth build (BT_MODULES): stop now, with a
+# message that names a missing one, not in Kconfig later.
+. "$HERE/bt-modules.sh"
+case " $EXAMPLES " in *" ble-"*) bt_modules_check check-native-sim || exit 1 ;; esac
 # The Python that has Bumble, or nothing.
 bumble_python() {
     local py

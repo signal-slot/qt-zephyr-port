@@ -90,7 +90,10 @@ STAGE1_SUBMODULES="qtbase;qtdeclarative;qtsvg"
     && STAGE1_SUBMODULES="$STAGE1_SUBMODULES;qtsensors"
 [ -f "$QT_SOURCE_DIR/qtconnectivity/src/bluetooth/qlowenergycontroller_zephyr.cpp" ] \
     && STAGE1_SUBMODULES="$STAGE1_SUBMODULES;qtconnectivity"
-builds() { case ";$STAGE1_SUBMODULES;" in *";$1;"*) echo ON ;; *) echo OFF ;; esac; }
+# BUILD_<module> for every module (stage1-modules.sh says why). qtshadertools
+# is never in the list: see CMAKE_OPTS.
+. "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/stage1-modules.sh"
+stage1_module_opts "$QT_SOURCE_DIR" "$STAGE1_SUBMODULES" || exit 1
 
 NET_SHIM_DIR="$HERE/stage1-net-shim"
 NET_TOOLCHAIN_INC=""
@@ -389,16 +392,13 @@ CMAKE_OPTS=(
     # qt5/CMakeLists.txt:71 skip the submodule dependency check.
     -DBUILD_qtdeclarative=ON
     -DBUILD_qtsvg=ON
-    "-DBUILD_qtserialbus=$(builds qtserialbus)"
-    "-DBUILD_qtserialport=$(builds qtserialport)"
-    "-DBUILD_qtsensors=$(builds qtsensors)"
-    "-DBUILD_qtconnectivity=$(builds qtconnectivity)"
-    # qtshadertools gets auto-pulled by qtdeclarative as a dependency,
-    # but its runtime libraries hit std::mutex / lvalue-conversion
-    # errors when cross-built without full libstdc++ threads.  Skip the
-    # target build -- the only thing qtdeclarative actually needs from
-    # qtshadertools is the host `qsb` tool, which lives in QT_HOST_PATH.
-    -DBUILD_qtshadertools=OFF
+    # Every other module: BUILD_<module> from STAGE1_SUBMODULES
+    # (stage1-modules.sh). That includes qtshadertools, OFF: qtdeclarative
+    # pulls it, but its runtime libraries hit std::mutex / lvalue-conversion
+    # errors when cross-built without full libstdc++ threads, and the only
+    # thing qtdeclarative needs from it is the host `qsb` tool, which lives
+    # in QT_HOST_PATH.
+    "${STAGE1_MODULE_OPTS[@]}"
     # Do NOT build target-side host tools (qml runtime, qmlscene, qml-
     # easing, etc.) -- they are huge Qt apps in their own right and the
     # default Cortex-M7 linker script obviously cannot fit a 20+ MB

@@ -44,7 +44,7 @@ HERE="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
 LAYER="$(dirname "$HERE")"
 : "${ZEPHYR_BASE:?set ZEPHYR_BASE to the Zephyr sources}"
 RT1170_MODULES="${RT1170_MODULES:-/opt/zephyr-modules/hal_nxp;/opt/zephyr-modules/cmsis_6}"
-BT_MODULES="${BT_MODULES:-/opt/zephyr-modules/mbedtls;/opt/zephyr-modules/tf-psa-crypto}"
+. "$HERE/bt-modules.sh"
 
 # A missing module stops the devicetree step with "No such file" for a
 # pinctrl header, or CMake with a missing CMSIS header, far from the cause.
@@ -98,6 +98,9 @@ EXAMPLES="quick-min widgets-min"
 [ -f "$QT_SOURCE_DIR/qtconnectivity/src/bluetooth/qlowenergycontroller_zephyr.cpp" ] \
     && [ -f "$QT_ZEPHYR_PREFIX/lib/libQt6Bluetooth.a" ] && EXAMPLES="$EXAMPLES ble-min ble-peripheral-min"
 EXAMPLES="$EXAMPLES widgets-gallery quickcontrols-gallery"
+# The crypto modules of the Bluetooth examples: stop now, with a message
+# that names a missing one, not in Kconfig later.
+case " $EXAMPLES " in *" ble-"*) bt_modules_check check-rt1170-link || exit 1 ;; esac
 # The Kconfig of each example, as in check-native-sim.sh. canbus-min gets
 # Zephyr's emulated CAN controller, which the RT1170 does not have.
 CORE_ONLY="-DCONFIG_QT_GUI=n -DCONFIG_QT_QML=n -DCONFIG_QT_QUICK_CONTROLS=n -DCONFIG_QT_SVG=n
