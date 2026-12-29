@@ -68,7 +68,10 @@
 #   the Qt sources (a Qt without threads has the backend in the main thread,
 #   where some of its calls wait for the answer), checked when the Stage 1
 #   install has Qt OPC UA (libQt6OpcUa.a; check.sh builds it with QtNetwork
-#   when the qtopcua of QT_SOURCE_DIR is qtopcua-for-zephyr's);
+#   when the qtopcua of QT_SOURCE_DIR is qtopcua-for-zephyr's). open62541
+#   uses its POSIX architecture here, on the host's sockets, as Qt Network
+#   does on native_sim: this does not check Zephyr's network stack
+#   (check-qemu-network.sh does);
 # - examples/plugins-select-min: an app leaves the GIF plugin out with
 #   qt_import_plugins(), and CONFIG_QT_SVG=n leaves out the SVG plugins.
 # QtConcurrent is not here: it needs Qt's threads, which are checked on QEMU
@@ -165,7 +168,15 @@ extra_args() {
     modbus-min) echo "$CORE_ONLY -DEXTRA_CONF_FILE=$LAYER/examples/modbus-min/native_sim.conf
                       -DEXTRA_DTC_OVERLAY_FILE=$LAYER/examples/modbus-min/emul.overlay" ;;
     websocket-min|httpserver-min|mqtt-min|coap-min|protobuf-min|webchannel-min|remoteobjects-min) echo "$CORE_ONLY" ;;
-    scxml-min|core5compat-min|imageformats-min|opcua-min) echo "$CORE_ONLY" ;;
+    scxml-min|core5compat-min|imageformats-min) echo "$CORE_ONLY" ;;
+    # A qtopcua-for-zephyr with open62541's Zephyr architecture leaves
+    # open62541 out of Stage 1; CONFIG_QT_OPCUA compiles it in the firmware.
+    opcua-min) if grep -q '^/\*\*\*\* amalgamated original file "/arch/zephyr/eventloop_zephyr.c"' \
+                       "$QT_SOURCE_DIR/qtopcua/src/3rdparty/open62541/open62541.c"; then
+                   echo "$CORE_ONLY -DCONFIG_QT_OPCUA=y"
+               else
+                   echo "$CORE_ONLY"
+               fi ;;
     sensors-min) echo "$CORE_ONLY -DCONFIG_QT_SENSORS=y
                        -DEXTRA_DTC_OVERLAY_FILE=$LAYER/examples/sensors-min/emul.overlay" ;;
     # 1 ms ticks: the example compares clocks to 2 ms.

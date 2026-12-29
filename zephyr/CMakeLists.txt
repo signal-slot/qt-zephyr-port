@@ -682,6 +682,35 @@ if(CONFIG_QT_SENSORS)
     target_link_libraries(app PRIVATE "${QT_ZEPHYR_PREFIX}/lib/libQt6Sensors.a")
 endif()
 
+# OPC UA (CONFIG_QT_OPCUA): open62541, for Qt OPC UA's open62541 backend.
+# qtopcua-for-zephyr leaves open62541.c out of the backend's plugin when Qt
+# is built outside this build, because open62541's Zephyr architecture
+# needs Zephyr's headers; so it is compiled here. On a board it uses that
+# architecture (UA_ARCHITECTURE_ZEPHYR, Zephyr's sockets). On native_sim it
+# uses its POSIX architecture (the header's default there): Qt uses the
+# host's C library and sockets on native_sim, and so does open62541.
+if(CONFIG_QT_OPCUA)
+    set(_qz_open62541 "${QT_SOURCE_DIR}/qtopcua/src/3rdparty/open62541/open62541.c")
+    set(_qz_open62541_zephyr "")
+    if(EXISTS "${_qz_open62541}")
+        file(STRINGS "${_qz_open62541}" _qz_open62541_zephyr LIMIT_COUNT 1
+             REGEX "^/[*]+ amalgamated original file \"/arch/zephyr/eventloop_zephyr[.]c\"")
+    endif()
+    if(NOT _qz_open62541_zephyr)
+        message(FATAL_ERROR "qt-zephyr-port: CONFIG_QT_OPCUA=y needs the copy of open62541 "
+            "of a qtopcua-for-zephyr that has open62541's Zephyr architecture, which "
+            "${_qz_open62541} is not.")
+    endif()
+    zephyr_library_named(qt_open62541)
+    zephyr_library_sources("${_qz_open62541}")
+    if(NOT CONFIG_ARCH_POSIX)
+        zephyr_library_compile_definitions(UA_ARCHITECTURE_ZEPHYR)
+    endif()
+    # The warnings qtopcua's own build turns off for this file.
+    zephyr_library_compile_options(-Wno-unused-parameter -Wno-uninitialized
+        -Wno-unused-function -Wno-unused-variable)
+endif()
+
 if(CONFIG_QT_NETWORK)
     _qza_module_private_dir(QtNetwork _qza_network_private)
     target_include_directories(app PRIVATE
