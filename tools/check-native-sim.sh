@@ -68,7 +68,9 @@
 #   the Qt sources (a Qt without threads has the backend in the main thread,
 #   where some of its calls wait for the answer), checked when the Stage 1
 #   install has Qt OPC UA (libQt6OpcUa.a; check.sh builds it with QtNetwork
-#   when the qtopcua of QT_SOURCE_DIR is qtopcua-for-zephyr's).
+#   when the qtopcua of QT_SOURCE_DIR is qtopcua-for-zephyr's);
+# - examples/plugins-select-min: an app leaves the GIF plugin out with
+#   qt_import_plugins(), and CONFIG_QT_SVG=n leaves out the SVG plugins.
 # QtConcurrent is not here: it needs Qt's threads, which are checked on QEMU
 # (tools/check.sh threads, examples/concurrent-min).
 #
@@ -123,7 +125,7 @@ done
 # Each example is built, run and compared on its own. Its expected pixels are
 # in examples/<name>/pixels.txt, one "x,y colour description" per line.
 # EXTRA_CMAKE_ARGS: what the example needs beyond the defaults of qt-app/.
-EXAMPLES="quick-min widgets-min clock-min plugins-min"
+EXAMPLES="quick-min widgets-min clock-min plugins-min plugins-select-min"
 [ -d "$QT_SOURCE_DIR/qtserialbus/src/plugins/canbus/zephyrcan" ] && EXAMPLES="$EXAMPLES canbus-min"
 [ -f "$QT_SOURCE_DIR/qtserialport/src/serialport/qserialport_zephyr.cpp" ] \
     && EXAMPLES="$EXAMPLES serialport-min"
@@ -153,6 +155,7 @@ CORE_ONLY="-DCONFIG_QT_GUI=n -DCONFIG_QT_QML=n -DCONFIG_QT_QUICK_CONTROLS=n -DCO
 extra_args() {
     case "$1" in
     widgets-min) echo "-DCONFIG_QT_WIDGETS=y" ;;
+    plugins-select-min) echo "-DCONFIG_QT_SVG=n" ;;
     # CAN_ACCEPT_RTR: Zephyr's controllers drop remote frames without it.
     canbus-min) echo "$CORE_ONLY -DCONFIG_QT_CANBUS=y -DCONFIG_CAN_FD_MODE=y -DCONFIG_CAN_ACCEPT_RTR=y" ;;
     # CONFIG_EMUL: Zephyr's emulated UART (zephyr,uart-emul) depends on it.

@@ -89,6 +89,39 @@ function(_qt_zephyr_app_apply_zephyr_to_subdir _qzas_dir)
     endforeach()
 endfunction()
 
+# Makes each Qt plugin-selection property of Zephyr's executables refer
+# to the property of <target>; see "Which static plugins" in
+# qt_zephyr_app(). The plugin types are the directories of the Stage 1
+# install's plugins/.
+function(_qt_zephyr_app_forward_plugin_selection target)
+    set(_props QT_DEFAULT_PLUGINS QT_NO_PLUGINS QT_PLUGINS)
+    file(GLOB _type_dirs LIST_DIRECTORIES true "${QT_ZEPHYR_PREFIX}/plugins/*")
+    foreach(_dir IN LISTS _type_dirs)
+        if(IS_DIRECTORY "${_dir}")
+            get_filename_component(_type "${_dir}" NAME)
+            list(APPEND _props QT_PLUGINS_${_type})
+        endif()
+    endforeach()
+
+    # Zephyr's executables (zephyr_pre0, zephyr_final, ...) are made in
+    # its top directory, which find_package(Zephyr) adds before the app.
+    get_property(_targets DIRECTORY "${ZEPHYR_BASE}" PROPERTY BUILDSYSTEM_TARGETS)
+    set(_found FALSE)
+    foreach(_exe IN LISTS _targets)
+        get_target_property(_type ${_exe} TYPE)
+        if(NOT _type STREQUAL "EXECUTABLE")
+            continue()
+        endif()
+        set(_found TRUE)
+        foreach(_prop IN LISTS _props)
+            set_property(TARGET ${_exe} PROPERTY ${_prop} "$<TARGET_PROPERTY:${target},${_prop}>")
+        endforeach()
+    endforeach()
+    if(NOT _found)
+        message(FATAL_ERROR "qt_zephyr_app: no executable of Zephyr in ${ZEPHYR_BASE}")
+    endif()
+endfunction()
+
 function(qt_zephyr_app)
     cmake_parse_arguments(QZA "" "APP_DIR;TARGET" "" ${ARGN})
 
@@ -299,27 +332,24 @@ endfunction()
         qt_import_qml_plugins(${QZA_TARGET})
     endif()
 
-    # The SVG image-format plugin is a runtime *plugin* (loaded by
-    # QImageReader via the static-plugin registry), not a QML import.
-    # qt_import_qml_plugins() will not pick it up.  When CONFIG_QT_SVG
-    # is on, link Qt6::QSvgPlugin + its _init OBJECT sibling onto the
-    # app so QGuiApplication can decode .svg / .svgz assets at
-    # runtime.
+    # Which static plugins the firmware links. Qt links a module's
+    # plugins (Qt Gui's image formats, SVG among them, ...) through a
+    # condition in the module's link interface, and evaluates it on the
+    # target being linked: Zephyr's executables, not this STATIC app
+    # library. So what selects plugins on the app (qt_import_plugins(),
+    # which sets QT_PLUGINS_<type>, QT_NO_PLUGINS, QT_DEFAULT_PLUGINS)
+    # would have no effect. Each property of Zephyr's executables refers
+    # to the app's, so Qt reads the app's choice, as for an executable
+    # on any other platform.
     #
-    # Guard each plugin target individually with TARGET-existence
-    # checks: the icon-engine flavour Qt6::QSvgIconPlugin is created
-    # only when QtSvg is built with the iconengines plugin set, which
-    # is not guaranteed across all Stage 1 configurations.
-    if(CONFIG_QT_SVG)
-        if(TARGET Qt6::QSvgPlugin)
-            target_link_libraries(${QZA_TARGET} PRIVATE
-                Qt6::QSvgPlugin Qt6::QSvgPlugin_init)
-        endif()
-        if(TARGET Qt6::QSvgIconPlugin)
-            target_link_libraries(${QZA_TARGET} PRIVATE
-                Qt6::QSvgIconPlugin Qt6::QSvgIconPlugin_init)
-        endif()
+    # CONFIG_QT_SVG=n leaves the SVG plugins out, through the same
+    # mechanism. With CONFIG_QT_SVG=y, Qt links them as default plugins
+    # of Qt Gui; nothing has to be added for that.
+    # (EXCLUDE only records the names; the targets need not exist here.)
+    if(NOT CONFIG_QT_SVG)
+        qt_import_plugins(${QZA_TARGET} EXCLUDE Qt6::QSvgPlugin Qt6::QSvgIconPlugin)
     endif()
+    _qt_zephyr_app_forward_plugin_selection(${QZA_TARGET})
 
     # Pull the app static library into Zephyr's `app`.  WHOLE_ARCHIVE
     # is mandatory because:

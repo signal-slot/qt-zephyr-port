@@ -77,6 +77,12 @@ config QT_SVG
 	bool "Link Qt SVG image-format plugin"
 	default n
 	depends on QT_GUI
+	help
+	  With y, the firmware has Qt SVG's image-format and icon-engine
+	  plugins, which Qt links as default plugins of Qt Gui. With n,
+	  they are left out (qt_import_plugins(EXCLUDE) on the app).
+	  An app may select its plugins itself with qt_import_plugins(),
+	  as on any static Qt.
 
 config QT_SQL
 	bool "Qt SQL + SQLite (in-memory)"
