@@ -172,10 +172,11 @@ die() { echo "check: FAIL: $*" >&2; exit 1; }
 # - With QtNetwork, Qt OPC UA of qtopcua-for-zephyr. Stock Qt OPC UA runs
 #   its open62541 backend in a QThread, which starts nothing in a Qt
 #   without threads; the fork keeps the backend in the client's thread
-#   then (QT_CONFIG(thread) in qopen62541client.cpp, the mark). On
-#   native_sim only: the copy of open62541 in Qt has only its POSIX
-#   network layer, which needs headers Zephyr does not have
-#   (sys/ioctl.h, ifaddrs.h); native_sim has the host's.
+#   then (QT_CONFIG(thread) in qopen62541client.cpp, the mark). In the
+#   threads build only when its copy of open62541 also has open62541's
+#   Zephyr architecture (has_opcua_zephyr): before, it had only the POSIX
+#   one, which needs headers Zephyr does not have (sys/ioctl.h,
+#   ifaddrs.h); native_sim has the host's.
 has_canbus() { [ -d "$QT_SOURCE_DIR/qtserialbus/src/plugins/canbus/zephyrcan" ]; }
 has_serialport() { [ -f "$QT_SOURCE_DIR/qtserialport/src/serialport/qserialport_zephyr.cpp" ]; }
 has_bluetooth() { [ -f "$QT_SOURCE_DIR/qtconnectivity/src/bluetooth/qlowenergycontroller_zephyr.cpp" ]; }
@@ -191,6 +192,12 @@ has_remoteobjects() { grep -q 'TARGET Qt::Network' "$QT_SOURCE_DIR/qtremoteobjec
 has_coap() { grep -q 'QT_CONFIG(thread)' "$QT_SOURCE_DIR/qtcoap/src/coap/qcoapclient.cpp" 2> /dev/null; }
 has_opcua() {
     grep -q 'QT_CONFIG(thread)' "$QT_SOURCE_DIR/qtopcua/src/plugins/opcua/open62541/qopen62541client.cpp" 2> /dev/null
+}
+# The copy of open62541 has open62541's Zephyr architecture, which the
+# firmware build compiles (CONFIG_QT_OPCUA).
+has_opcua_zephyr() {
+    grep -q '^/\*\*\*\* amalgamated original file "/arch/zephyr/eventloop_zephyr.c"' \
+        "$QT_SOURCE_DIR/qtopcua/src/3rdparty/open62541/open62541.c" 2> /dev/null
 }
 canbus_needs_network() {
     has_canbus && ! grep -q '"modbus-tcp"' "$QT_SOURCE_DIR/qtserialbus/src/serialbus/configure.cmake"
@@ -663,6 +670,7 @@ step_threads() {
     local modules="qtbase;qtdeclarative;qtsvg;qtwebsockets;qthttpserver;qtmqtt"
     if has_coap; then modules="$modules;qtcoap"; fi
     if has_protobuf_host; then modules="$modules;qtgrpc"; fi
+    if has_opcua && has_opcua_zephyr; then modules="$modules;qtopcua"; fi
     settings="$settings QT_SUBMODULES=$modules"
     tp="$(stage1_dir aarch64-threads "$settings" "$(sdk_toolchain "$sdk")" \
         build-qt-zephyr-rpi4.sh stage1-modules.sh stage1-net-shim tools/rpi4-pins.sh)" || exit 1

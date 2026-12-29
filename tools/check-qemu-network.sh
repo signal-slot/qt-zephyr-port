@@ -6,7 +6,8 @@
 # with each stock network module's self-test whose module the Stage 1 install
 # has: websocket-min (QtWebSockets), httpserver-min (QtHttpServer), mqtt-min
 # (QtMqtt), coap-min (QtCoap) and grpc-min (QtGrpc, which needs QtNetwork's
-# HTTP, so threads; only here), the same examples check-native-sim.sh runs.
+# HTTP, so threads; only here), the same examples check-native-sim.sh runs,
+# and on a53 opcua-min (Qt OPC UA, with open62541's Zephyr architecture).
 # On native_sim they use the host's sockets; here every byte goes through
 # Zephyr's network stack, and with threads (a53) QCoapClient runs its
 # worker QThread. A run passes when the test prints PASS. Exits 0 only when
@@ -71,6 +72,15 @@ EXAMPLES_DEFAULT="network-min"
 for pair in websocket-min:WebSockets httpserver-min:HttpServer mqtt-min:Mqtt coap-min:Coap grpc-min:Grpc; do
     [ -f "$QT_ZEPHYR_PREFIX/lib/libQt6${pair#*:}.a" ] && EXAMPLES_DEFAULT="$EXAMPLES_DEFAULT ${pair%%:*}"
 done
+# opcua-min: Qt OPC UA's client and open62541's server in the firmware,
+# over Zephyr's loopback, with open62541's Zephyr architecture
+# (CONFIG_QT_OPCUA). Only on a53: with threads, the backend has its own
+# thread; without, some of its calls wait for the answer of a server that
+# then shares their thread.
+[ "${QEMU_TARGET:-a53}" = a53 ] && [ -f "$QT_ZEPHYR_PREFIX/lib/libQt6OpcUa.a" ] \
+    && grep -q '^/\*\*\*\* amalgamated original file "/arch/zephyr/eventloop_zephyr.c"' \
+           "$QT_SOURCE_DIR/qtopcua/src/3rdparty/open62541/open62541.c" \
+    && EXAMPLES_DEFAULT="$EXAMPLES_DEFAULT opcua-min"
 EXAMPLES="${EXAMPLES:-$EXAMPLES_DEFAULT}"
 case "${QEMU_TARGET:-a53}" in
     a53) board=qemu_cortex_a53/qemu_cortex_a53/smp; qemu=qemu-system-aarch64
@@ -95,7 +105,10 @@ done
 
 # check_example <name>: build it, run it RUNS times; 0 when every run passed.
 check_example() {
-    local name=$1 dir="$BUILD_DIR/$1" need="" pass=0 i log run_pid t
+    local name=$1 dir="$BUILD_DIR/$1" need="" pass=0 i log run_pid t xargs=()
+    # opcua-min: open62541, with an event loop for the server, the client
+    # and the client's endpoint request.
+    [ "$name" = opcua-min ] && xargs=(-DCONFIG_QT_OPCUA=y -DCONFIG_ZVFS_EVENTFD_ADD_SIZE_QT_OPCUA=3)
     case "$must" in "$name:"*) need="${must#*:}" ;; esac
     mkdir -p "$dir" || return 1
     echo "check-qemu-network: $name: building for $board in $dir"
@@ -104,7 +117,7 @@ check_example() {
     if ! { cmake -GNinja -S "$LAYER/qt-app" -B "$dir" \
                -DBOARD="$board" "${board_args[@]}" \
                -DZEPHYR_MODULES="$modules" -DQT_APP_DIR="$LAYER/examples/$name" \
-               -DQT_HOST_PATH="$QT_HOST_PATH" -DEXTRA_CONF_FILE="$conf" \
+               -DQT_HOST_PATH="$QT_HOST_PATH" -DEXTRA_CONF_FILE="$conf" "${xargs[@]}" \
            && ninja -C "$dir"; } > "$dir/build.log" 2>&1; then
         grep -n "CMake Error\|FAILED\|error:\|undefined reference" "$dir/build.log" | head -20 >&2
         echo "check-qemu-network: $name: FAIL (build), log: $dir/build.log"

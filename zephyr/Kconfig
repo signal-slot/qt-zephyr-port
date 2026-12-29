@@ -324,6 +324,37 @@ config QT_SENSORS
 	  proximity. A backend reads its device with sensor_sample_fetch() at
 	  the QSensor's data rate, in the QSensor's thread.
 
+config QT_OPCUA
+	bool "Qt OPC UA: open62541, for its open62541 backend"
+	default n
+	depends on QT_NETWORK || ARCH_POSIX
+	select EVENTFD if !ARCH_POSIX
+	help
+	  Compile open62541 (src/3rdparty/open62541/open62541.c of qtopcua)
+	  into the firmware, for the open62541 backend of Qt OPC UA.
+	  qtopcua-for-zephyr leaves it out of the backend's plugin when Qt is
+	  built outside the Zephyr build, because open62541's Zephyr
+	  architecture needs Zephyr's headers. On a board open62541 uses that
+	  architecture (UA_ARCHITECTURE_ZEPHYR): its event loop and TCP on
+	  Zephyr's sockets, with an eventfd per event loop to wake it up. On
+	  native_sim, where Qt uses the host's C library and sockets, it uses
+	  its POSIX architecture, on the host's sockets, like Qt Network
+	  there. Needs a Qt built with Qt OPC UA from a qtopcua-for-zephyr
+	  that has open62541's Zephyr architecture.
+
+config ZVFS_EVENTFD_ADD_SIZE_QT_OPCUA
+	int "open62541 event loops that can exist at the same time"
+	default 2
+	depends on QT_OPCUA && !ARCH_POSIX
+	help
+	  Each open62541 client and each server has its own event loop, and
+	  each event loop keeps one eventfd as long as it exists. A
+	  QOpcUaClient has one open62541 client, and two while it asks a
+	  server for its endpoints or servers; an application that also runs
+	  an open62541 server (UA_Server) needs one more. Zephyr adds the
+	  ZVFS_EVENTFD_ADD_SIZE_* requirements of all users
+	  (lib/os/CMakeLists.txt).
+
 if QT_NETWORK && ARM64
 
 # Zephyr sizes the stacks of its network threads for 32-bit CPUs. On AArch64

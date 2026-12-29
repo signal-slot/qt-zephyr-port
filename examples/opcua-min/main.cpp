@@ -8,6 +8,10 @@
 // threads the backend shares the main thread, and some of its open62541
 // calls wait for the answer, so the server must be elsewhere: on native_sim
 // tools/check-native-sim.sh runs it as a program of the host.
+//
+// Which sockets: on native_sim open62541 uses its POSIX architecture, on
+// the host's sockets, as Qt does there. On a board or QEMU it uses its
+// Zephyr architecture, on Zephyr's sockets (CONFIG_QT_OPCUA).
 
 #include "opcua_min_server.h"
 
