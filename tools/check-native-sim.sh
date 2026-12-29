@@ -91,6 +91,8 @@
 #   BT_MODULES        the Zephyr modules of a Bluetooth build: the PSA Crypto
 #                     provider of Zephyr's Bluetooth host (default: mbedtls
 #                     and tf-psa-crypto under /opt/zephyr-modules)
+#   RUN_SECS          wall-clock time one run may take (default 180); a run
+#                     that takes longer is stopped and fails
 #
 # The X server is a private Xvfb: nothing is shown on the user's screen.
 
@@ -107,6 +109,12 @@ export ZEPHYR_TOOLCHAIN_VARIANT=host
 BUILD_DIR="${BUILD_DIR:-$(mktemp -d)}"
 mkdir -p "$BUILD_DIR" || exit 2
 XDISPLAY="${XDISPLAY:-77}"
+# -stop_at counts simulated time, and native_sim's clock stands still while
+# the firmware never goes idle: a busy loop runs forever (scxml-min once ran
+# 4 hours). So each run also has a wall-clock limit, as in
+# check-qemu-threads.sh; it is well above the 30 s of simulated time the
+# longest run asks for.
+RUN_SECS="${RUN_SECS:-180}"
 
 for tool in Xvfb import convert cmake ninja; do
     command -v "$tool" > /dev/null || { echo "check-native-sim: '$tool' not found" >&2; exit 2; }
@@ -291,8 +299,8 @@ check_example() { # name
     if [ ! -e "$dir/pixels.txt" ]; then
         # Tests itself; it has 20 s (simulated, which native_sim runs in
         # real time; ble-* 30 s) to print PASS or FAIL.
-        DISPLAY=":$XDISPLAY" "$bdir/zephyr/zephyr.exe" -stop_at=$stop_at $run_args \
-            > "$bdir/run.log" 2>&1
+        DISPLAY=":$XDISPLAY" timeout -k 5 "$RUN_SECS" "$bdir/zephyr/zephyr.exe" \
+            -stop_at=$stop_at $run_args > "$bdir/run.log" 2>&1
         local run_rc=$?
         [ -e "$dir/peer.py" ] && ble_peer_stop
         grep -a ': yes\|: no' "$bdir/run.log" | sed 's/^/  /'
@@ -301,7 +309,8 @@ check_example() { # name
             fail=1
         fi
     else
-        DISPLAY=":$XDISPLAY" "$bdir/zephyr/zephyr.exe" -stop_at=12 > "$bdir/run.log" 2>&1 &
+        DISPLAY=":$XDISPLAY" timeout -k 5 "$RUN_SECS" "$bdir/zephyr/zephyr.exe" -stop_at=12 \
+            > "$bdir/run.log" 2>&1 &
         local exe_pid=$!
         # Wait for the frame, not for a fixed time. Under host load the
         # simulator can start seconds late: in one gate run SDL showed its
@@ -348,7 +357,13 @@ check_example() { # name
         kill "$server_pid" 2> /dev/null
         wait "$server_pid" 2> /dev/null
     fi
-    [ $run_rc -eq 0 ] || { echo "  FAIL zephyr.exe exited with $run_rc"; fail=1; }
+    if [ $run_rc -eq 124 ] || [ $run_rc -eq 137 ]; then
+        echo "  FAIL $name: stopped after $RUN_SECS s (wall clock), the last lines of its output:"
+        tail -n 5 "$bdir/run.log" | sed 's/^/    /'
+        fail=1
+    elif [ $run_rc -ne 0 ]; then
+        echo "  FAIL zephyr.exe exited with $run_rc"; fail=1
+    fi
     if grep -q "programming error\|FATAL\|ASSERT" "$bdir/run.log"; then
         echo "  FAIL the run log has an error:"; grep "programming error\|FATAL\|ASSERT" "$bdir/run.log" | head -5; fail=1
     fi
