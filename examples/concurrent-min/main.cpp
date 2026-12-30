@@ -13,6 +13,7 @@
 #include <QList>
 #include <QMutex>
 #include <QPromise>
+#include <QSemaphore>
 #include <QSet>
 #include <QThread>
 #include <QThreadPool>
@@ -34,6 +35,19 @@ static void report(const char *what, bool ok, const QString &detail = QString())
 }
 
 static int square(int x) { return x * x; }
+
+// Counts the warnings of QWaitCondition ("QWaitCondition: mutex init
+// failure: ..."), and passes all messages on.
+static std::atomic<int> s_waitConditionWarnings{0};
+static QtMessageHandler s_previousHandler = nullptr;
+
+static void countWaitConditionWarnings(QtMsgType type, const QMessageLogContext &context,
+                                       const QString &message)
+{
+    if (message.startsWith(QLatin1StringView("QWaitCondition")))
+        ++s_waitConditionWarnings;
+    s_previousHandler(type, context, message);
+}
 
 static QMutex s_threadsLock;
 static QSet<QThread *> s_threads;
@@ -193,6 +207,36 @@ int main(int argc, char *argv[])
     synchronizer.waitForFinished();
     report("QFutureSynchronizer", synchronizer.futures().size() == 8
                                       && synchronizer.futures().at(7).result() == 49);
+
+    // Many live futures. Each QFuture has two QWaitConditions. On Zephyr they
+    // must not take POSIX condition variables and mutexes, which come from
+    // fixed pools (CONFIG_MAX_PTHREAD_COND_COUNT and ..._MUTEX_COUNT): when
+    // they did, about the 64th live future made QWaitCondition print "mutex
+    // init failure", and waiting on it did not work.
+    {
+        constexpr int Count = 1000;
+        s_previousHandler = qInstallMessageHandler(countWaitConditionWarnings);
+        QSemaphore gate;
+        QList<QFuture<int>> live;
+        live.reserve(Count);
+        for (int i = 0; i < Count; ++i) {
+            live.append(QtConcurrent::run([&gate, i] {
+                gate.acquire();
+                gate.release();
+                return i;
+            }));
+        }
+        gate.release();
+        long long sum = 0;
+        for (QFuture<int> &f : live) {
+            f.waitForFinished();
+            sum += f.result();
+        }
+        qInstallMessageHandler(s_previousHandler);
+        const int warnings = s_waitConditionWarnings.load();
+        report("1000 live futures", sum == 1LL * Count * (Count - 1) / 2 && warnings == 0,
+               QStringLiteral("(sum %1, %2 QWaitCondition warnings)").arg(sum).arg(warnings));
+    }
 
     QThreadPool::globalInstance()->waitForDone();
     report("pool is idle", QThreadPool::globalInstance()->activeThreadCount() == 0);
