@@ -18,6 +18,13 @@
 // Nothing here is specific to Zephyr.  On Zephyr, the loopback interface is
 // Zephyr's (CONFIG_NET_LOOPBACK), so the bytes go through its TCP, UDP and
 // IP code and its socket layer, and the event dispatcher sees the sockets.
+//
+// Zephyr settings: tools/check-qemu-network.conf has what it needs (CONFIG_QT_NETWORK,
+// CONFIG_NET_LOOPBACK with CONFIG_NET_DRIVERS, IPv4 and IPv6, enough contexts,
+// descriptors and buffers), with notes on each. On a board, leave out its
+// QEMU-only lines (CONFIG_NET_TEST, CONFIG_TEST_RANDOM_GENERATOR) and keep the
+// board's entropy driver (CONFIG_ENTROPY_GENERATOR); the board's Ethernet driver
+// comes with CONFIG_QT_NETWORK (zephyr/Kconfig).
 
 #include <QCoreApplication>
 #include <QElapsedTimer>
