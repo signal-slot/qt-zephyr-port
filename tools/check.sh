@@ -125,6 +125,9 @@
 #   NETWORK_RUNS   runs of the QEMU network test in the threads step (default 3)
 #   RT1170_MODULES the Zephyr modules of an RT1170 build, for the
 #                  rt1170-link step; see check-rt1170-link.sh
+#   ALLOW_CHANGED_SOURCES  1 lets a step build sources that differ from
+#                  what the last `sources` step of this Q6Z_WORK left (see
+#                  guard_sources)
 
 set -u
 
@@ -294,6 +297,57 @@ modules_state() { # <module...>
     done
 }
 
+# What the steps build, one line each: the settings that chose the sources,
+# qt6-for-zephyr's commit, and per submodule that is there its commit (with
+# "+<hash>" of what is not committed), or "copied <hash>" for a copy of
+# QT_MODULE_DIRS.
+sources_state() {
+    local m state
+    if [ $own_sources -eq 0 ]; then echo "QT_SOURCE_DIR=$QT_SOURCE_DIR"
+    else echo "QT_BRANCH=$QT_BRANCH"
+    fi
+    echo "QT_MODULE_DIRS=${QT_MODULE_DIRS:-}"
+    # "none" when there is no tree yet: it then differs from any record.
+    state="$(git -C "$QT_SOURCE_DIR" rev-parse --short=12 HEAD 2> /dev/null)" || state=none
+    echo "qt6-for-zephyr=$state"
+    for m in $SUBMODULES; do
+        [ -e "$QT_SOURCE_DIR/$m/.cmake.conf" ] || continue
+        if [ ! -e "$QT_SOURCE_DIR/$m/.git" ]; then
+            state="$(modules_state "$m")" || return 1
+            echo "$m=copied $(echo "$state" | sha1sum | cut -c1-12)"
+            continue
+        fi
+        state="$(git -C "$QT_SOURCE_DIR/$m" rev-parse --short=12 HEAD)" || return 1
+        local changes
+        changes="$(git -C "$QT_SOURCE_DIR/$m" diff HEAD; git -C "$QT_SOURCE_DIR/$m" ls-files --others --exclude-standard)"
+        [ -z "$changes" ] || state="$state+$(echo "$changes" | sha1sum | cut -c1-12)"
+        echo "$m=$state"
+    done
+}
+
+# Before a step that builds or runs what the sources give: say what it
+# builds, and stop when that is not what the last `sources` step of this
+# Q6Z_WORK left, with the settings of this run. A step run without
+# `sources` builds whatever an earlier run left in the tree (another
+# branch, or an earlier QT_MODULE_DIRS copy), and its result was then read
+# as one of this run's settings (2026-12-29: twice, a "before" run of a
+# qtbase change and a threads run). A checkout of QT_MODULE_DIRS that
+# changed after `sources` is not seen here: `sources` copies it.
+guard_sources() { # <step>
+    local now record="$Q6Z_WORK/sources.state"
+    now="$(sources_state)" || die "$1: cannot read the sources in $QT_SOURCE_DIR (run the sources step)"
+    # host-path prints only the directory on stdout, for QT_HOST_PATH=$(...).
+    if [ "$1" = host-path ]; then say "$1: sources: $(echo "$now" | tr '\n' ' ')" >&2
+    else say "$1: sources: $(echo "$now" | tr '\n' ' ')"
+    fi
+    [ "${ALLOW_CHANGED_SOURCES:-0}" = 1 ] && return
+    [ -e "$record" ] || die "$1: no sources step has run in $Q6Z_WORK; run it first, or set ALLOW_CHANGED_SOURCES=1 to build the tree as it is"
+    if [ "$now" != "$(cat "$record")" ]; then
+        diff "$record" <(echo "$now") | sed -n 's/^< /  last sources step: /p; s/^> /  now:               /p' >&2
+        die "$1: the sources or their settings differ from what the last sources step left; run it again, or set ALLOW_CHANGED_SOURCES=1 to build the tree as it is"
+    fi
+}
+
 # The directory where builds of <name> are kept between runs: <variable>
 # when it is set, else /opt/<name> when this machine lets us write there
 # (the pool's image makes /opt/qt-host), else $Q6Z_WORK/<name>.
@@ -435,7 +489,11 @@ jobs_for_memory() {
 step_sources() {
     # A run starts here: what it uses from now on is not dropped for room.
     touch "$Q6Z_WORK/run-start"
-    if [ $own_sources -eq 0 ]; then say "sources: QT_SOURCE_DIR is given: $QT_SOURCE_DIR"; return; fi
+    if [ $own_sources -eq 0 ]; then
+        sources_state > "$Q6Z_WORK/sources.state" || die "sources: cannot read $QT_SOURCE_DIR"
+        say "sources: QT_SOURCE_DIR is given: $QT_SOURCE_DIR"
+        return
+    fi
     if [ ! -d "$QT_SOURCE_DIR/.git" ]; then
         logged "$Q6Z_WORK/sources.log" git clone --depth 1 -b "$QT_BRANCH" "$SUPER_URL" "$QT_SOURCE_DIR"
     else
@@ -470,6 +528,7 @@ step_sources() {
             || die "QT_MODULE_DIRS: cannot copy $dir to $QT_SOURCE_DIR/$m"
         linked="$linked, $m is $dir"
     done
+    sources_state > "$Q6Z_WORK/sources.state" || die "sources: cannot read $QT_SOURCE_DIR"
     say "sources: qt6-for-zephyr $QT_BRANCH $(git -C "$QT_SOURCE_DIR" rev-parse --short HEAD), qtbase $(git -C "$QT_SOURCE_DIR/qtbase" rev-parse --short HEAD)$linked"
 }
 
@@ -707,6 +766,9 @@ step_rt1170_link() {
         || die "rt1170-link: (logs: $Q6Z_WORK/rt1170)"
 }
 
+case "${1:-all}" in
+    host|host-path|configure|build|stage1|native-sim|threads|autotests|rt1170-link) guard_sources "$1" ;;
+esac
 case "${1:-all}" in
     sources)    step_sources ;;
     host)       step_host ;;
