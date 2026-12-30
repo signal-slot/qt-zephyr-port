@@ -1,6 +1,7 @@
 // Qt OPC UA with its open62541 backend: endpoints, connect, read, write,
 // a refused write, monitoring and disconnect, against open62541's server
-// (opcua_min_server.c). Each check prints one line ending in "yes" or
+// (opcua_min_server.c); before that, an endpoint request and a connect to a
+// server that never answers, which must time out while the event loop runs. Each check prints one line ending in "yes" or
 // "no", then PASS when all said yes.
 //
 // Where the server runs: in a Qt with threads, in this program's main
@@ -17,12 +18,21 @@
 
 #include <QCoreApplication>
 #include <QElapsedTimer>
+#include <QHostAddress>
 #include <QOpcUaClient>
+#include <QOpcUaConnectionSettings>
 #include <QOpcUaMonitoringParameters>
 #include <QOpcUaNode>
 #include <QOpcUaProvider>
+#include <QOpcUaUserTokenPolicy>
+#include <QTcpServer>
 #include <QTimer>
+#include <algorithm>
+#include <chrono>
 #include <cstdio>
+
+// Accepts TCP connections and never answers (the silent server below).
+static constexpr quint16 OPCUA_MIN_SILENT_PORT = 48401;
 
 static bool s_allPassed = true;
 
@@ -50,6 +60,39 @@ static bool runUntil(Done done)
         QCoreApplication::processEvents(QEventLoop::WaitForMoreEvents);
     return done();
 }
+
+// Whether the event loop ran: the ticks of a 10 ms timer, and the longest
+// time between two of them. Both are needed. On native_sim the clock is
+// simulated and stands still while the program waits in a call of the host
+// (open62541 waiting for the network), so a blocked loop shows no gap there,
+// only too few ticks.
+class LoopWatch
+{
+public:
+    LoopWatch()
+    {
+        QObject::connect(&m_tick, &QTimer::timeout, [this] {
+            ++m_ticks;
+            m_maxGap = std::max(m_maxGap, m_sinceTick.restart());
+        });
+        m_tick.start(10);
+        m_sinceTick.start();
+    }
+    int ticks() const { return m_ticks; }
+    qint64 maxGap() const { return std::max(m_maxGap, m_sinceTick.elapsed()); }
+    // The loop ran through a wait of at least 200 ms.
+    bool ran() const { return m_ticks >= 20 && maxGap() < 500; }
+    QString describe() const
+    {
+        return QStringLiteral("%1 ticks, longest stop %2 ms").arg(m_ticks).arg(maxGap());
+    }
+
+private:
+    QTimer m_tick;
+    QElapsedTimer m_sinceTick;
+    int m_ticks = 0;
+    qint64 m_maxGap = 0;
+};
 
 static int finish()
 {
@@ -79,6 +122,58 @@ int main(int argc, char *argv[])
     if (!client) {
         report("client created", false);
         return finish();
+    }
+
+    // First a server that takes the TCP connection and never answers. The
+    // endpoint request and the connect give up after their timeouts, and the
+    // event loop runs meanwhile: in a Qt without threads the backend shares
+    // this thread, so a wait inside open62541 would stop it for the whole
+    // timeout. These checks need no OPC UA server, so they come first.
+    QTcpServer silent;
+    report("silent server listens", silent.listen(QHostAddress::LocalHost, OPCUA_MIN_SILENT_PORT));
+    const QUrl silentUrl(QStringLiteral("opc.tcp://127.0.0.1:%1").arg(OPCUA_MIN_SILENT_PORT));
+    {
+        bool done = false;
+        QOpcUa::UaStatusCode status = QOpcUa::Good;
+        const auto c = QObject::connect(client, &QOpcUaClient::endpointsRequestFinished,
+                                        [&](const QList<QOpcUaEndpointDescription> &, QOpcUa::UaStatusCode s) {
+            status = s;
+            done = true;
+        });
+        LoopWatch watch;
+        client->requestEndpoints(silentUrl);
+        runUntil([&] { return done; });
+        QObject::disconnect(c);
+        report("silent server: endpoint request fails, the loop keeps running",
+               done && status != QOpcUa::Good && watch.ran(),
+               QStringLiteral("status 0x%1, %2")
+                       .arg(quint32(status), 8, 16, QLatin1Char('0')).arg(watch.describe()));
+    }
+    {
+        const QOpcUaConnectionSettings oldSettings = client->connectionSettings();
+        QOpcUaConnectionSettings settings = oldSettings;
+        settings.setConnectTimeout(std::chrono::seconds(1));
+        client->setConnectionSettings(settings);
+        QOpcUaEndpointDescription silentEndpoint;
+        silentEndpoint.setEndpointUrl(silentUrl.toString());
+        silentEndpoint.setSecurityPolicy(QStringLiteral("http://opcfoundation.org/UA/SecurityPolicy#None"));
+        silentEndpoint.setSecurityMode(QOpcUaEndpointDescription::None);
+        QOpcUaUserTokenPolicy anonymous;
+        anonymous.setTokenType(QOpcUaUserTokenPolicy::TokenType::Anonymous);
+        silentEndpoint.setUserIdentityTokens({anonymous});
+        LoopWatch watch;
+        QElapsedTimer took;
+        took.start();
+        client->connectToEndpoint(silentEndpoint);
+        runUntil([&] {
+            return client->state() == QOpcUaClient::Disconnected && client->error() != QOpcUaClient::NoError;
+        });
+        report("silent server: connect times out, the loop keeps running",
+               client->state() == QOpcUaClient::Disconnected && client->error() != QOpcUaClient::NoError
+                       && took.elapsed() < 3000 && watch.ran(),
+               QStringLiteral("error %1 after %2 ms, %3")
+                       .arg(int(client->error())).arg(took.elapsed()).arg(watch.describe()));
+        client->setConnectionSettings(oldSettings);
     }
 
     // Endpoints: the one without security.
@@ -158,6 +253,7 @@ int main(int argc, char *argv[])
     delete counter;
     client->disconnectFromEndpoint();
     report("disconnected", runUntil([&] { return client->state() == QOpcUaClient::Disconnected; }));
+
     delete client;
 
 #if QT_CONFIG(thread)
