@@ -1,0 +1,24 @@
+# zephyr-patches.txt -- the changes to Zephyr that a build may carry on top of
+# RPI4_ZEPHYR_COMMIT (tools/rpi4-pins.sh, Zephyr 4.5.0).
+#
+# The image of the orion pool qt6-for-zephyr applies these patches to its
+# /opt/zephyr (orion-recipes, recipes/qt6-for-zephyr-dev.yaml). With them the
+# tree has changed tracked files, and rpi4_check_pin would refuse it. So
+# rpi4_check_pin accepts a changed file when its content is exactly what a
+# patch here makes of it: the file's git blob hash (git hash-object <file>)
+# must be the one on its line. Each patch is accepted, not required: a clean
+# 4.5.0, or a tree with only some of them, passes too. Any other change to a
+# tracked file still stops the build.
+#
+# When a patch in the recipe changes, rpi4_check_pin names the file and its
+# new hash; update the line here in the same change. The hash is that of the
+# patched 4.5.0 file, not of the file in the upstream commit, which has other
+# changes.
+#
+# One line per changed file: <path> <blob hash> <where the patch comes from>
+subsys/net/lib/sockets/socketpair.c f30d1bb6a88a84b371f3de3d7e110de6bd4c6597 Zephyr 3e8d31031f9 (on main from v4.6.0): socketpair.c does not compile on 32-bit ARM with ENFORCE_ZEPHYR_STDINT=n
+scripts/native_simulator/common/src/nct.c 58ed60d6e161c0a4729cb06c30aa42b0894a5af7 ours, not in Zephyr yet: nct_clean_up() joins the released threads before exit()
+subsys/net/ip/tcp.c 3988904cd6098c1571b9e1042b808d0332c46b6b ours, not in Zephyr yet: net_tcp_queue() tests the connection state under its lock
+include/zephyr/posix/posix_types.h 2de0de7ee40e40a734a442504e850733824fe0f4 ours, not in Zephyr yet: pthread_once() returns only after init_func() is done (with pthread.c)
+subsys/portability/posix/options/pthread.c 641abecb3ca39fbf92ca851296488029dd670112 ours, not in Zephyr yet: pthread_once() returns only after init_func() is done (with posix_types.h)
+lib/libc/picolibc/stdio.c 04e9313bd7cec50e8118f0bc9072749a37fc4b29 ours, not in Zephyr yet: isatty() with picolibc

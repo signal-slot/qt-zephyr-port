@@ -228,6 +228,16 @@ config QT_NETWORK
 	  (QSslSocket / QDtls) is gated separately on CONFIG_QT_NETWORK_TLS
 	  -- not yet implemented.
 
+# With Qt's network, a board's Ethernet drivers, as many boards' own
+# defaults do (the RT1170: "default y if DT_HAS_NXP_ENET_ENABLED"). The
+# menu of Zephyr's Ethernet drivers (ETH_DRIVER) is off by default, and
+# rpi_4b's board files do not turn it on, so a QtNetwork firmware for the
+# Raspberry Pi 4 linked without its GENET driver (2026-12-28). Each driver
+# still needs its devicetree node; the menu depends on NETWORKING, so a
+# build without QT_NETWORK is unchanged.
+configdefault ETH_DRIVER
+	default y if QT_NETWORK
+
 config QT_CANBUS
 	bool "Qt Serial Bus: CAN (QCanBus) on Zephyr's CAN API"
 	default n
