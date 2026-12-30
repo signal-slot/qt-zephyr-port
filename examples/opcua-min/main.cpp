@@ -1,8 +1,10 @@
 // Qt OPC UA with its open62541 backend: endpoints, connect, read, write,
 // a refused write, monitoring and disconnect, against open62541's server
 // (opcua_min_server.c); before that, an endpoint request and a connect to a
-// server that never answers, which must time out while the event loop runs. Each check prints one line ending in "yes" or
-// "no", then PASS when all said yes.
+// server that never answers, which must time out while the event loop runs;
+// after it, monitoring through a proxy that holds the subscription request
+// for 1 s, while the event loop must run too. Each check prints one line
+// ending in "yes" or "no", then PASS when all said yes.
 //
 // Where the server runs: in a Qt with threads, in this program's main
 // thread, while the backend works in its own thread. In a Qt without
@@ -25,7 +27,9 @@
 #include <QOpcUaNode>
 #include <QOpcUaProvider>
 #include <QOpcUaUserTokenPolicy>
+#include <QPointer>
 #include <QTcpServer>
+#include <QTcpSocket>
 #include <QTimer>
 #include <algorithm>
 #include <chrono>
@@ -33,6 +37,8 @@
 
 // Accepts TCP connections and never answers (the silent server below).
 static constexpr quint16 OPCUA_MIN_SILENT_PORT = 48401;
+// Forwards to the server, and can hold what the client sends (HoldingProxy).
+static constexpr quint16 OPCUA_MIN_PROXY_PORT = 48402;
 
 static bool s_allPassed = true;
 
@@ -92,6 +98,60 @@ private:
     QElapsedTimer m_sinceTick;
     int m_ticks = 0;
     qint64 m_maxGap = 0;
+};
+
+// A TCP proxy in this program, to a server that answers late: it forwards
+// both ways, and while held it keeps what the client sends until release().
+// It runs in this thread, so it only forwards while the event loop runs.
+class HoldingProxy
+{
+public:
+    bool listen(quint16 port, quint16 serverPort)
+    {
+        m_serverPort = serverPort;
+        QObject::connect(&m_listener, &QTcpServer::newConnection, [this] {
+            while (QTcpSocket *client = m_listener.nextPendingConnection()) {
+                auto server = new QTcpSocket(client);
+                server->connectToHost(QHostAddress::LocalHost, m_serverPort);
+                QObject::connect(client, &QTcpSocket::readyRead, client, [this, client, server] {
+                    const QByteArray data = client->readAll();
+                    if (m_held)
+                        m_heldData.append(Held{server, data});
+                    else
+                        server->write(data);
+                });
+                QObject::connect(server, &QTcpSocket::readyRead, client, [client, server] {
+                    client->write(server->readAll());
+                });
+                QObject::connect(client, &QTcpSocket::disconnected, client, &QObject::deleteLater);
+                QObject::connect(server, &QTcpSocket::disconnected, client, &QTcpSocket::disconnectFromHost);
+            }
+        });
+        return m_listener.listen(QHostAddress::LocalHost, port);
+    }
+    void hold() { m_held = true; }
+    void release()
+    {
+        m_held = false;
+        for (const Held &held : std::as_const(m_heldData)) {
+            if (held.server)
+                held.server->write(held.data);
+        }
+        m_heldData.clear();
+    }
+
+private:
+    // What the client sent while held, for the socket to the server; that
+    // socket is a child of the client's, which is deleted when it closes.
+    struct Held
+    {
+        QPointer<QTcpSocket> server;
+        QByteArray data;
+    };
+    QTcpServer m_listener;
+    quint16 m_serverPort = 0;
+    bool m_held = false;
+    QList<Held> m_heldData;
 };
 
 static int finish()
@@ -197,7 +257,10 @@ int main(int argc, char *argv[])
         return finish();
 
     client->connectToEndpoint(endpoint);
-    report("connected", runUntil([&] { return client->state() == QOpcUaClient::Connected; }),
+    // Wait first: the detail must show the state after the wait, and the
+    // arguments of report() may be evaluated in any order.
+    const bool connected = runUntil([&] { return client->state() == QOpcUaClient::Connected; });
+    report("connected", connected,
            QStringLiteral("state %1, error %2").arg(int(client->state())).arg(int(client->error())));
     if (client->state() != QOpcUaClient::Connected)
         return finish();
@@ -248,6 +311,58 @@ int main(int argc, char *argv[])
     for (int c : std::as_const(changes))
         seen << QString::number(c);
     report("monitoring: the counter's changes arrive, going up", monitoring && increasing, seen.join(QLatin1Char(' ')));
+
+    // A server that answers the subscription request late. A second client
+    // connects through HoldingProxy; then the proxy holds what it sends for
+    // 1 s while it asks for monitoring (CreateSubscription and
+    // CreateMonitoredItems). The event loop must run meanwhile: in a Qt
+    // without threads a call that waits inside open62541 stops it, and the
+    // proxy with it, until the request timeout. The loop's ticks are counted
+    // when the answer to enableMonitoring() comes: on native_sim the clock
+    // stands still while the program waits in a call of the host, so a
+    // blocked loop shows only too few ticks.
+    HoldingProxy proxy;
+    report("proxy to the server listens", proxy.listen(OPCUA_MIN_PROXY_PORT, OPCUA_MIN_PORT));
+    QOpcUaClient *proxied = provider.createClient(QStringLiteral("open62541"));
+    QOpcUaEndpointDescription proxiedEndpoint = endpoint;
+    proxiedEndpoint.setEndpointUrl(QStringLiteral("opc.tcp://127.0.0.1:%1").arg(OPCUA_MIN_PROXY_PORT));
+    proxied->connectToEndpoint(proxiedEndpoint);
+    const bool proxiedConnected = runUntil([&] { return proxied->state() == QOpcUaClient::Connected; });
+    report("connected through the proxy", proxiedConnected,
+           QStringLiteral("state %1, error %2").arg(int(proxied->state())).arg(int(proxied->error())));
+    if (proxied->state() == QOpcUaClient::Connected) {
+        QOpcUaNode *heldCounter = proxied->node(QStringLiteral("ns=1;s=counter"));
+        bool answered = false;
+        QOpcUa::UaStatusCode monitoringStatus = QOpcUa::Bad;
+        QString atAnswer;
+        bool loopRan = false;
+        int heldChanges = 0;
+        QElapsedTimer took;
+        LoopWatch watch;
+        QObject::connect(heldCounter, &QOpcUaNode::enableMonitoringFinished,
+                         [&](QOpcUa::NodeAttribute, QOpcUa::UaStatusCode status) {
+            answered = true;
+            monitoringStatus = status;
+            loopRan = watch.ran();
+            atAnswer = watch.describe();
+        });
+        QObject::connect(heldCounter, &QOpcUaNode::dataChangeOccurred, [&] { ++heldChanges; });
+        proxy.hold();
+        QTimer::singleShot(1000, [&] { proxy.release(); });
+        took.start();
+        heldCounter->enableMonitoring(QOpcUa::NodeAttribute::Value, QOpcUaMonitoringParameters(100));
+        runUntil([&] { return answered && heldChanges >= 1; });
+        report("subscription held for 1 s: the loop keeps running, then monitoring works",
+               loopRan && monitoringStatus == QOpcUa::Good && heldChanges >= 1,
+               QStringLiteral("status 0x%1 after %2 ms, %3, %4 changes")
+                   .arg(quint32(monitoringStatus), 8, 16, QLatin1Char('0'))
+                   .arg(took.elapsed()).arg(atAnswer).arg(heldChanges));
+        proxy.release();
+        delete heldCounter;
+        proxied->disconnectFromEndpoint();
+        runUntil([&] { return proxied->state() == QOpcUaClient::Disconnected; });
+    }
+    delete proxied;
 
     delete answer;
     delete counter;
