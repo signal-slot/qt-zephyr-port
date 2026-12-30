@@ -65,7 +65,10 @@ static void roundTrip(const char *format, bool monochrome = false)
                    .arg(written ? QString() : QStringLiteral(", ") + writer.errorString()));
 }
 
-// An uncompressed 24-bit TGA of 2x1 pixels, bottom-up: green, then red.
+// An uncompressed 24-bit TGA 2.0 of 2x1 pixels, bottom-up: green, then
+// red. The 2.0 footer is needed: Qt's TGA handler reads an image without it
+// (TGA 1.0) only since Qt 6.13 (qtimageformats 6bdb2b89c5); before, it
+// fails with "Image type (non-TrueVision 2.0) not supported".
 static void readTga()
 {
     QByteArray tga(18, '\0');
@@ -74,6 +77,9 @@ static void readTga()
     tga[14] = 1;             // height 1
     tga[16] = 24;            // bits per pixel
     tga.append("\x00\xff\x00" "\x00\x00\xff", 6); // BGR: green, red
+    // Footer: no extension area, no developer directory, the signature.
+    tga.append(8, '\0');
+    tga.append("TRUEVISION-XFILE.", 18); // with its terminating '\0'
     QBuffer in(&tga);
     in.open(QIODevice::ReadOnly);
     QImageReader reader(&in, "tga");
