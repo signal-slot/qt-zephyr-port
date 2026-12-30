@@ -88,6 +88,8 @@
 #   ZEPHYR_BASE       Zephyr sources
 #   BUILD_DIR         build directory (default: a new temporary directory)
 #   XDISPLAY          X display number for Xvfb (default 77)
+#   FAILED_DIR        where a failed run's app log and screenshots are kept,
+#                     each run under its own names (default $BUILD_DIR/failed)
 #   ONLY              names of the examples to run, to work on one (default: all)
 #   BUMBLE_VENV       a Python venv with Bumble (google/bumble), for ble-*
 #                     (the pool's image sets it); without it, python3 on PATH
@@ -114,6 +116,7 @@ export ZEPHYR_TOOLCHAIN_VARIANT=host
 BUILD_DIR="${BUILD_DIR:-$(mktemp -d)}"
 mkdir -p "$BUILD_DIR" || exit 2
 XDISPLAY="${XDISPLAY:-77}"
+FAILED_DIR="${FAILED_DIR:-$BUILD_DIR/failed}"
 # -stop_at counts simulated time, and native_sim's clock stands still while
 # the firmware never goes idle: a busy loop runs forever (scxml-min once ran
 # 4 hours). So each run also has a wall-clock limit, as in
@@ -335,18 +338,28 @@ check_example() { # name
         # A screenshot every second while it runs (at most 60 s): the frame
         # must appear, and once it is there it must stay; a screenshot that
         # loses it is kept and fails. One taken while the simulator exits
-        # does not count.
+        # does not count. The process being alive does not show that: at
+        # -stop_at native_sim prints "Stopped at" (stdout is line buffered),
+        # then nsi_exit() runs the ON_EXIT tasks, and the SDL display's task
+        # destroys the window before the process ends. A screenshot in that
+        # gap is black while the process still runs (seen once in a gate:
+        # "the frame went away after 10 good screenshots", with "Stopped at
+        # 12.000s" and exit code 0). So a screenshot without the frame counts
+        # only if the log has no "Stopped at" after it was taken.
         local deadline=$((SECONDS + 60)) matches=0 lost=0 poll="$bdir/poll.png"
+        rm -f "$bdir/last-good.png"
         sleep 2
         while kill -0 $exe_pid 2> /dev/null && [ $SECONDS -lt $deadline ]; do
             DISPLAY=":$XDISPLAY" import -window root "$poll" 2>> "$bdir/run.log"
             if pixels_match "$poll" "$dir/pixels.txt"; then
                 matches=$((matches + 1))
-                cp "$poll" "$shot"
+                cp "$poll" "$shot"; cp "$poll" "$bdir/last-good.png"
             elif [ $matches -eq 0 ]; then
                 cp "$poll" "$shot"
             else
-                kill -0 $exe_pid 2> /dev/null && { lost=1; cp "$poll" "$shot"; }
+                if ! grep -aq '^Stopped at ' "$bdir/run.log"; then
+                    lost=1; cp "$poll" "$shot"
+                fi
                 break
             fi
             sleep 1
@@ -385,6 +398,19 @@ check_example() { # name
     # A test that checks itself has no screenshot; its log is what it said.
     local what="screenshot: $shot"
     [ -e "$dir/pixels.txt" ] || what="log: $bdir/run.log"
+    # The next run of the same example writes over run.log and the
+    # screenshot (and tools/check.sh removes BUILD_DIR first), so a failed
+    # run's evidence is copied under names of its own: twice a failure
+    # could not be explained because a later run had replaced its files.
+    if [ $fail -ne 0 ] && [ -e "$bdir/run.log" ]; then
+        local keep
+        keep="$FAILED_DIR/$name-$(date -u +%Y%m%dT%H%M%SZ)-$$"
+        if mkdir -p "$FAILED_DIR" && cp "$bdir/run.log" "$keep-run.log"; then
+            [ -e "$dir/pixels.txt" ] && [ -e "$shot" ] && cp "$shot" "$keep-last.png"
+            [ -e "$bdir/last-good.png" ] && cp "$bdir/last-good.png" "$keep-last-good.png"
+            what="$what, kept as $keep-*"
+        fi
+    fi
     if [ $fail -eq 0 ]; then echo "check-native-sim: $name: PASS ($what)"
     elif [ -e "$dir/pixels.txt" ]; then echo "check-native-sim: $name: FAIL ($what, log: $bdir/run.log)"
     else echo "check-native-sim: $name: FAIL ($what)"; fi

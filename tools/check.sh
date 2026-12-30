@@ -662,7 +662,7 @@ step_native_sim() {
     local prefix
     prefix="$(native_sim_prefix)" || exit 1
     rm -rf "$Q6Z_WORK/check"
-    QT_ZEPHYR_PREFIX="$prefix" BUILD_DIR="$Q6Z_WORK/check" bash "$HERE/check-native-sim.sh"
+    QT_ZEPHYR_PREFIX="$prefix" BUILD_DIR="$Q6Z_WORK/check" FAILED_DIR="$Q6Z_WORK/failed" bash "$HERE/check-native-sim.sh"
 }
 
 step_autotests() {
