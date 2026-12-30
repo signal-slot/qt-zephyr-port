@@ -90,6 +90,10 @@ STAGE1_SUBMODULES="qtbase;qtdeclarative;qtsvg"
     && STAGE1_SUBMODULES="$STAGE1_SUBMODULES;qtsensors"
 [ -f "$QT_SOURCE_DIR/qtconnectivity/src/bluetooth/qlowenergycontroller_zephyr.cpp" ] \
     && STAGE1_SUBMODULES="$STAGE1_SUBMODULES;qtconnectivity"
+# Qt OPC UA needs QtNetwork, and qtopcua-for-zephyr's backend without threads.
+[ "$WITH_NETWORK" = "1" ] \
+    && grep -q 'QT_CONFIG(thread)' "$QT_SOURCE_DIR/qtopcua/src/plugins/opcua/open62541/qopen62541client.cpp" 2> /dev/null \
+    && STAGE1_SUBMODULES="$STAGE1_SUBMODULES;qtopcua"
 # BUILD_<module> for every module (stage1-modules.sh says why). qtshadertools
 # is never in the list: see CMAKE_OPTS.
 . "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/stage1-modules.sh"
