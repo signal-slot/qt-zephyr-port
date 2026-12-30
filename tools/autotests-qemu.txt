@@ -1,0 +1,64 @@
+# Qt's autotests that tools/check-autotests.sh runs on QEMU
+# (AUTOTEST_BOARD=qemu, qemu_cortex_a53/qemu_cortex_a53/smp): two Cortex-A53
+# cores, picolibc, and, with a Stage 1 built WITH_THREADS=1, Qt with threads
+# on Zephyr's k_threads. The format is that of tools/autotests.txt. Qt GUI
+# tests are not run: the board has no display.
+
+test tst_qstring corelib/text/qstring core
+test tst_qbytearray corelib/text/qbytearray core
+test tst_qlist corelib/tools/qlist core
+test tst_qhash corelib/tools/qhash core
+test tst_qmetaobject corelib/kernel/qmetaobject core
+test tst_qobject corelib/kernel/qobject core Network
+test tst_qtimer corelib/kernel/qtimer core
+test tst_qdatetime corelib/time/qdatetime core
+# As on native_sim (tools/autotests.txt): Zephyr's time zone backend is
+# QUtcTimeZonePrivate, with no IANA zone data, while QT_CONFIG(timezone)
+# tells the test that named zones exist.
+fail addDays no IANA time zone data on Zephyr
+fail invalid no IANA time zone data on Zephyr
+fail offsetFromUtc no IANA time zone data on Zephyr
+fail systemTimeZoneChange no IANA time zone data on Zephyr
+fail timeZones no IANA time zone data on Zephyr
+fail zoneAtTime no IANA time zone data on Zephyr
+# springForward_data() adds no row when no zone is valid; QFETCH then aborts.
+crash springForward no IANA time zone data on Zephyr
+test tst_qlocale corelib/text/qlocale core
+test tst_json corelib/serialization/json core
+test tst_qcborvalue corelib/serialization/qcborvalue core
+# Builds 200000 nested maps: more than the malloc arena of this board
+# (CONFIG_COMMON_LIBC_MALLOC_ARENA_SIZE, 32 MiB, of 128 MiB of RAM), so an
+# allocation throws std::bad_alloc. On native_sim the host's malloc has it.
+crash deeplyNestedContainerDoesNotCrash memory: more than the 32 MiB malloc arena
+# For a corrupt stream QCborValue reserves up to 256 MiB on 64-bit
+# (MaxAcceptableElementMemoryUse, qcborvalue.cpp) before it reads; on a
+# desktop that succeeds, here it throws std::bad_alloc. Upstream skips the
+# test on WASM for the same reason.
+crash hugeDeviceValidation memory: reserves 256 MiB, the board has 128 MiB
+test tst_qregularexpression corelib/text/qregularexpression core
+
+test tst_qthread corelib/thread/qthread core
+test tst_qmutex corelib/thread/qmutex core
+test tst_qmutexlocker corelib/thread/qmutexlocker core
+test tst_qsemaphore corelib/thread/qsemaphore core
+test tst_qwaitcondition corelib/thread/qwaitcondition core
+test tst_qreadwritelock corelib/thread/qreadwritelock core
+test tst_qreadlocker corelib/thread/qreadlocker core
+test tst_qwritelocker corelib/thread/qwritelocker core
+test tst_qthreadpool corelib/thread/qthreadpool core
+test tst_qthreadstorage corelib/thread/qthreadstorage core
+test tst_qthreadonce corelib/thread/qthreadonce core
+test tst_qlatch corelib/thread/qlatch core
+test tst_qatomicwait corelib/thread/qatomicwait core
+test tst_qatomicint corelib/thread/qatomicint core
+test tst_qatomicinteger_int corelib/thread/qatomicinteger core
+test tst_qatomicpointer corelib/thread/qatomicpointer core
+
+test tst_qfuture corelib/thread/qfuture core
+test tst_qpromise corelib/thread/qpromise core
+test tst_qresultstore corelib/thread/qresultstore core
+test tst_qfuturewatcher corelib/thread/qfuturewatcher core Concurrent
+test tst_qfuturesynchronizer corelib/thread/qfuturesynchronizer core
+test tst_qtconcurrentrun concurrent/qtconcurrentrun core Concurrent
+test tst_qtconcurrentmap concurrent/qtconcurrentmap core Concurrent
+test tst_qtconcurrenttask concurrent/qtconcurrenttask core Concurrent

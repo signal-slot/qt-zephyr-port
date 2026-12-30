@@ -12,6 +12,8 @@
 #                             native_sim (see below).
 #   tools/check.sh rt1170-link  not part of the gate yet: the RT1170
 #                             firmwares, linked strictly (see below).
+#   tools/check.sh autotests-qemu  not part of the gate: the same on QEMU,
+#                             with threads (see below).
 #
 # The steps exist because a full Stage 1 takes about 15 minutes on 8 cores,
 # more than one command of an unattended agent may take. Each step is safe to
@@ -83,6 +85,15 @@
 #               (RT1170_MODULES); it checks them and the galleries before
 #               Stage 1 and stops when one is missing. Not in "all" until
 #               the pool's image has the modules.
+#   autotests-qemu  Qt's autotests of tools/autotests-qemu.txt on QEMU
+#               AArch64 with two cores, Qt built with threads: the QThread
+#               port on k_threads, picolibc and real stack sizes, which
+#               native_sim has not. Builds the toolchain with C11 threads
+#               (as the threads step, kept), a Stage 1 of qtbase alone
+#               with threads and QtNetwork (build-qt-zephyr-rpi4.sh,
+#               kept in $Q6Z_WORK/qemu-prefix and rebuilt when it changed),
+#               then runs check-autotests.sh with AUTOTEST_BOARD=qemu. Long:
+#               about an hour from scratch. Needs qemu-system-aarch64.
 #
 # Qt Quick 3D (qtquick3d and the qtquicktimeline it needs) is built in Stage
 # 1: its fork is replayed with the others, and nothing else builds it.
@@ -560,6 +571,30 @@ step_autotests() {
     QT_ZEPHYR_PREFIX="$prefix" BUILD_DIR="$Q6Z_WORK/autotests" bash "$HERE/check-autotests.sh"
 }
 
+step_autotests_qemu() {
+    if [ ! -e "$QT_SOURCE_DIR/qtbase/src/corelib/thread/qthread_zephyr.cpp" ]; then
+        say "autotests-qemu: not checked: this qtbase has no QThread for Zephyr"
+        return 0
+    fi
+    host_qt
+    local sdk qp="$Q6Z_WORK/qemu-prefix" qb="$Q6Z_WORK/qemu-build"
+    : "${ZEPHYR_SDK_INSTALL_DIR:?set ZEPHYR_SDK_INSTALL_DIR to the Zephyr SDK 1.0.1}"
+    sdk="$(threads_toolchain)" || exit 1
+    # The build is kept, but CMake keeps the compiler of its first
+    # configure even when the toolchain file names another one: a build of
+    # another toolchain (tools/toolchain-threads changed) starts again.
+    if [ "$(cat "$qb/.toolchain" 2> /dev/null)" != "$sdk" ]; then
+        rm -rf "$qb" "$qp"
+        mkdir -p "$qb" && echo "$sdk" > "$qb/.toolchain"
+    fi
+    ZEPHYR_SDK_INSTALL_DIR="$sdk" PREFIX="$qp" BUILD_DIR="$qb" WITH_THREADS=1 WITH_NETWORK=1 \
+        QT_SUBMODULES=qtbase logged "$Q6Z_WORK/qemu-stage1.log" bash "$LAYER/build-qt-zephyr-rpi4.sh"
+    say "autotests-qemu: Stage 1 (qtbase, threads, network) ok"
+    rm -rf "$Q6Z_WORK/autotests-qemu"
+    QT_ZEPHYR_PREFIX="$qp" ZEPHYR_SDK_INSTALL_DIR="$sdk" AUTOTEST_BOARD=qemu \
+        BUILD_DIR="$Q6Z_WORK/autotests-qemu" bash "$HERE/check-autotests.sh"
+}
+
 # The toolchain with C11 threads, kept like the host Qt: under the host root,
 # one per state of tools/toolchain-threads.
 threads_toolchain() {
@@ -661,6 +696,7 @@ case "${1:-all}" in
     threads)    step_threads ;;
     autotests)  step_autotests ;;
     rt1170-link) step_rt1170_link ;;
+    autotests-qemu) step_autotests_qemu ;;
     all)        step_sources && step_host_all && step_configure && step_stage1 && step_native_sim ;;
-    *)          echo "usage: check.sh [sources|host|host-path|configure|build|stage1|native-sim|threads|autotests|rt1170-link]" >&2; exit 2 ;;
+    *)          echo "usage: check.sh [sources|host|host-path|configure|build|stage1|native-sim|threads|autotests|rt1170-link|autotests-qemu]" >&2; exit 2 ;;
 esac
